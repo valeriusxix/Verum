@@ -500,6 +500,20 @@ Client-side: explorer calls straight from the browser, last 10k txs, raw metrics
 **`/api-docs`**
 Static page listing endpoints, metric definitions, the Verum score formula and the badge URL format.
 
+**As built (Day 6, 21 Nov):**
+- **Pages:** Landing, Explore, Project dashboard, Peek and API docs are built. `/register` and `/claim/:slug` are placeholders until Day 7. The API docs page renders every definition from `packages/shared`, so it can't drift.
+- **Bundle:** each app route is a lazy chunk. Initial JS on `/` is ~89 KB gzip (budget 180).
+- **Fonts:** woff2 files are copied from `@fontsource` into `web/public/fonts` at dev/build time (`web/vite.config.ts`, gitignored), so Geist 400/500 can be preloaded by URL.
+- **Deferred:**
+  - **Watch button:** an on-chain tx, so it arrives with wagmi on Day 7.
+  - **Landing "Sealed on-chain":** shows an honest empty state. A cross-project "latest Seals" read has no §8 endpoint yet; decide it with the attester on Day 9.
+- **Seals table:** a Seal's Verum/Recorded wallets and txs are read from that day's `daily_metrics` row (`period_end` = day). The Day 9 attester must keep that rule.
+- **Recompute:** hashes the payload in-browser with the shared `canonicalJson`. It checks the result against the stored hash and against the `Snapshot` event in the Seal tx's receipt, read over RPC (CORS is open on rpc1–5, checked 21 Nov).
+- **Peek:**
+  - Reads `txlist` newest-first in pages of 1,000 (≤ 3 req/s), so first numbers appear after one page.
+  - Counts only calls *into* the address. Never labels anything Verum/organic. Windows that reach past the 10k cap show "≥".
+- **Explorer quirk (21 Nov):** `/api/v2/addresses/X/counters` can trail `txlist` (QUSDC: 357 vs 359 calls), so Peek attributes the all-time count to the explorer.
+
 ### 7.7 Accessibility
 - WCAG AA contrast against `--nox` (check `--ash` on glass; bump if needed).
 - Keyboard: the omnibox is the first tab stop; every chart has a "View as table" toggle; focus rings in `--aurum`.
@@ -534,6 +548,7 @@ As built (Day 5, 20 Nov):
   - Also: the current QIE price with its source, and all 7 oracle feeds with their age and staleness.
   - Everything is computed by the worker every 10 min and stored, so the API reads only Postgres.
 - **`/snapshots/:date`** also returns `canonical`: the exact string that was hashed (`canonicalJson` in `packages/shared/snapshot.ts`).
+- **`GET /v1/contracts/:address`** (added by the owner 21 Nov) → `{address, project: {slug, name} | null}`. The omnibox needs it to route a pasted address to `/p/:slug` when indexed, else `/peek/:address` (§7.6). An untracked contract is `project: null` with status 200, not an error. Strict 0x only (bad checksum → 400); the omnibox converts `qie1…` first.
 - **Verified against the explorer (20 Nov), using its v2 endpoints, independent of the v1 ingestion:**
   - 2026-11-19, all 5 seeded contracts: ext txs, distinct senders and QUSDC transfers match exactly. QUSDC and BROQ Recorded DAU and tx counts, rebuilt from the explorer alone, match.
   - Each contract's last day with internal calls (incl. 1,098 on the pair): identical sets, and top-level senders match the explorer's tx `from`.

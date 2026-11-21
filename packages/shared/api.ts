@@ -183,3 +183,13 @@ export interface ChainPulseDto {
   projects_tracked: number;
   contracts_tracked: number;
 }
+
+/**
+ * GET /v1/contracts/:address (added 21 Nov, owner-approved): which project tracks this contract.
+ * The omnibox routes a pasted address to /p/:slug when indexed, otherwise to /peek/:address (§7.6).
+ * An untracked contract is a valid answer (`project: null`, status 200), not an error.
+ */
+export interface ContractLookupDto {
+  address: string;
+  project: { slug: string; name: string } | null;
+}

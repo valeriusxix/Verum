@@ -31,3 +31,6 @@ pnpm-debug.log*
 
 # local screenshots / scratch assets (not part of the app)
 Assets/
+
+# web: fonts copied from @fontsource at dev/build time (web/vite.config.ts)
+web/public/fonts/

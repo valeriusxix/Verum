@@ -1,0 +1,134 @@
+.box {
+  position: relative;
+  width: 100%;
+  max-width: 680px;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 60px;
+  padding: 0 8px 0 16px;
+  border-radius: 14px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--slab);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+  transition: border-color var(--dur) var(--ease);
+}
+.field:focus-within {
+  border-color: rgba(236, 230, 218, 0.36);
+}
+.md .field {
+  height: 48px;
+}
+
+.icon {
+  flex: none;
+  color: var(--ash);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: var(--t-16);
+  color: var(--marble);
+}
+.input::placeholder {
+  color: var(--ash);
+}
+.input:focus-visible {
+  outline: none;
+}
+/* The field shows the focus ring instead of the bare input. */
+.field:has(.input:focus-visible) {
+  outline: 2px solid var(--aurum);
+  outline-offset: 2px;
+}
+
+.go {
+  flex: none;
+  height: 44px;
+}
+.md .go {
+  height: 34px;
+}
+
+.list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--slab);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.option {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.optionActive {
+  background: var(--slab-raised);
+}
+.optName {
+  color: var(--marble);
+  font-size: var(--t-14);
+}
+.optMeta {
+  color: var(--ash);
+  font-size: var(--t-12);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.optTag {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ash);
+}
+
+.error {
+  margin-top: 10px;
+  color: var(--marble-dim);
+  font-size: var(--t-14);
+}
+.error::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--cinnabar);
+  vertical-align: middle;
+}
+
+@media (max-width: 560px) {
+  .field {
+    height: 52px;
+    padding-left: 12px;
+  }
+  .icon {
+    display: none;
+  }
+  .go {
+    height: 40px;
+    padding: 0 12px;
+  }
+}

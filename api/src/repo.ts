@@ -10,6 +10,7 @@ import {
   canonicalJson,
   type CanonicalValue,
   type ChainPulseDto,
+  type ContractLookupDto,
   type CohortDto,
   type ContractDto,
   type DailyMetricDto,
@@ -43,6 +44,8 @@ export interface Repo {
   /** null when the slug doesn't exist. priceSource = source of the most recent priced day. */
   getProject(slug: string): Promise<{ project: ProjectDto; priceSource: PriceSource | null } | null>;
   projectId(slug: string): Promise<number | null>;
+  /** The project tracking this (lowercase 0x) contract, or null. */
+  contractProject(address: string): Promise<ContractLookupDto['project']>;
   metrics(projectId: number, range: Range, today: string): Promise<DailyMetricDto[]>;
   cohorts(projectId: number): Promise<CohortDto[]>;
   flags(projectId: number, flag?: WalletFlag): Promise<FlagDto[]>;
@@ -187,6 +190,12 @@ export const createPgRepo = (sql: Sql): Repo => {
     async projectId(slug) {
       const [p] = await sql`select id from projects where slug = ${slug}`;
       return p ? Number(p.id) : null;
+    },
+
+    async contractProject(address) {
+      const [r] = await sql`
+        select p.slug, p.name from contracts c join projects p on p.id = c.project_id where c.address = ${address}`;
+      return r ? { slug: r.slug, name: r.name } : null;
     },
 
     async metrics(projectId, range, today) {

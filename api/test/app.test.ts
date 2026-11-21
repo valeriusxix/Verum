@@ -36,6 +36,10 @@ const fakeRepo: Repo = {
     calls.push(`id:${slug}`);
     return slug === 'qiedex' ? 2 : null;
   },
+  async contractProject(address) {
+    calls.push(`contract:${address}`);
+    return address === '0x08cd2e72e156d8563b4351eb4065c262a9f553ef' ? { slug: 'qiedex', name: 'QIEDEX' } : null;
+  },
   async metrics(_id, range, today) {
     calls.push(`metrics:${range}:${today}`);
     return [
@@ -192,4 +196,17 @@ test('ownership: creator = owner -> verified; otherwise unverified claim; no own
   assert.equal(ownershipOf('0xa', '0xa', true), 'owner_verified');
   assert.equal(ownershipOf('0xb', '0xa', true), 'unverified_claim');
   assert.equal(ownershipOf('0xa', null, false), 'unclaimed');
+});
+
+test('contract lookup: tracked -> its project; untracked -> project null (200); bad checksum or non-address -> 400', async () => {
+  const a = app();
+  const hit = await get(a, '/v1/contracts/0x08cd2e72e156D8563B4351eb4065C262A9f553Ef');
+  assert.equal(hit.res.status, 200);
+  assert.deepEqual(hit.json.data, { address: '0x08cd2e72e156d8563b4351eb4065c262a9f553ef', project: { slug: 'qiedex', name: 'QIEDEX' } });
+  const miss = await get(a, '/v1/contracts/0x3f43da82ec9a4f5285f10faf1f26eca7319e5da5');
+  assert.equal(miss.res.status, 200);
+  assert.equal(miss.json.data.project, null);
+  // A mixed-case address with a wrong checksum is rejected, never silently re-checksummed (§12).
+  assert.equal((await get(a, '/v1/contracts/0x08CD2e72e156D8563B4351eb4065C262A9f553Ef')).res.status, 400);
+  assert.equal((await get(a, '/v1/contracts/qiedex')).res.status, 400);
 });

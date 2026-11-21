@@ -7,6 +7,7 @@ import {
   API_CACHE_SECONDS,
   BADGE_CACHE_SECONDS,
   badgeQuerySchema,
+  contractParamSchema,
   flagsQuerySchema,
   metricsQuerySchema,
   projectsListQuerySchema,
@@ -121,6 +122,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
         'GET /v1/projects/:slug/snapshots',
         'GET /v1/projects/:slug/snapshots/:date',
         'GET /v1/projects/:slug/sync',
+        'GET /v1/contracts/:address',
         'GET /v1/chain/pulse',
         'GET /badge/:slug.svg?metric=organic_wau|organic_mau|verum_score|cumulative_wallets|tx_count_30d|usd_volume_30d|d7_retention',
       ],
@@ -181,6 +183,11 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   app.get('/v1/projects/:slug/sync', async (c) => {
     const slug = parse(slugSchema, c.req.param('slug'));
     return ok(c, await repo.sync(await projectIdOr404(slug)));
+  });
+
+  app.get('/v1/contracts/:address', async (c) => {
+    const { address } = parse(contractParamSchema, { address: c.req.param('address') });
+    return ok(c, { address, project: await repo.contractProject(address) });
   });
 
   app.get('/v1/chain/pulse', async (c) => {

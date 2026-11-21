@@ -1,0 +1,123 @@
+.wordmark {
+  font-family: var(--font-display);
+  font-size: var(--t-20);
+  letter-spacing: 0.18em;
+  line-height: 1;
+  /* wide tracking leaves trailing space after the last letter */
+  margin-right: -0.18em;
+}
+
+.rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ash);
+}
+.rule::before,
+.rule::after {
+  content: '';
+  height: 1px;
+  background: var(--hairline-strong);
+}
+.rule::before {
+  width: 16px;
+  flex: none;
+}
+.rule::after {
+  flex: 1;
+}
+
+.address {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.addressBtn {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.92em;
+  cursor: copy;
+  white-space: nowrap;
+  border-bottom: 1px dotted var(--hairline-strong);
+}
+.addressBtn:hover {
+  border-bottom-color: var(--ash);
+}
+.copied {
+  position: absolute;
+  left: 100%;
+  top: -2px;
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--verdigris);
+  pointer-events: none;
+}
+.ext {
+  display: inline-flex;
+  color: var(--ash);
+}
+.ext:hover {
+  color: var(--marble);
+}
+.extIcon {
+  flex: none;
+}
+.txLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.92em;
+  text-decoration: none;
+  color: var(--marble-dim);
+}
+.txLink:hover {
+  color: var(--marble);
+}
+
+.provisional {
+  border-style: dashed;
+  color: var(--ash);
+  cursor: help;
+}
+
+.error {
+  padding: 12px 14px;
+  border: 1px solid rgba(200, 85, 61, 0.35);
+  border-radius: 10px;
+  background: var(--cinnabar-wash);
+  color: var(--marble);
+  font-size: var(--t-14);
+}
+
+.empty {
+  padding: 20px 0;
+  color: var(--ash);
+  font-size: var(--t-14);
+}
+
+.stamp {
+  color: var(--aurum);
+  flex: none;
+}
+.stampDate {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  fill: currentColor;
+}
+.stampHash {
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  fill: currentColor;
+}

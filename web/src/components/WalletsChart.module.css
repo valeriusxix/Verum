@@ -1,0 +1,143 @@
+.fig {
+  margin: 0;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin-bottom: 8px;
+  font-size: var(--t-12);
+  color: var(--marble-dim);
+}
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 8px;
+  border-radius: 2px;
+  background: rgba(133, 138, 144, 0.22);
+}
+.toggle {
+  margin-left: auto;
+}
+
+.plot {
+  position: relative;
+  height: 280px;
+}
+.dim {
+  opacity: 0.55;
+  transition: opacity var(--dur) var(--ease);
+}
+
+.axis {
+  stroke: var(--hairline-strong);
+  fill: none;
+}
+.tickMajor {
+  stroke: var(--ash);
+  stroke-width: 1;
+}
+.tickMinor {
+  stroke: rgba(133, 138, 144, 0.55);
+  stroke-width: 1;
+}
+.label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  fill: var(--ash);
+  font-variant-numeric: tabular-nums;
+}
+.labelDim {
+  fill: rgba(133, 138, 144, 0.75);
+}
+
+.txArea {
+  fill: rgba(133, 138, 144, 0.14);
+  stroke: none;
+}
+.raw {
+  fill: none;
+  stroke: var(--ash);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+.organic {
+  fill: none;
+  stroke: var(--verdigris);
+  stroke-width: 2;
+}
+.cursor {
+  stroke: var(--hairline-strong);
+}
+.dotRaw {
+  fill: var(--nox);
+  stroke: var(--ash);
+  stroke-width: 1.5;
+}
+.dotOrganic {
+  fill: var(--verdigris);
+}
+
+.tip {
+  position: absolute;
+  transform: translateX(-50%);
+  min-width: 170px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: rgb(26 29 33 / 0.96);
+  font-size: var(--t-12);
+  line-height: 1.5;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ash);
+  font-size: var(--t-14);
+}
+
+.tableWrap {
+  max-height: 280px;
+  overflow: auto;
+}
+.table {
+  width: 100%;
+  font-size: var(--t-12);
+}
+.table th {
+  position: sticky;
+  top: 0;
+  padding: 8px 10px;
+  background: var(--slab);
+  border-bottom: 1px solid var(--hairline-strong);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ash);
+  text-align: right;
+  white-space: nowrap;
+}
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+.table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--hairline);
+  text-align: right;
+  white-space: nowrap;
+}

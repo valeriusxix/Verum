@@ -1,0 +1,317 @@
+/* Base styles, the dot lattice, panels and shared primitives (§7.3). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--nox);
+  color: var(--marble);
+  font-family: var(--font-ui);
+  font-size: var(--t-16);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Floating grid: a faint 8px dot lattice behind content (CSS, not WebGL). */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(236, 230, 218, 0.06) 1px, transparent 1px);
+  background-size: 8px 8px;
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.5) 60%, rgba(0, 0, 0, 0.25) 100%);
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+figure,
+blockquote,
+dl,
+dd {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 400;
+}
+
+a {
+  color: inherit;
+  text-decoration-color: var(--hairline-strong);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+img,
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: var(--verdigris-wash);
+  color: var(--marble);
+}
+
+/* Focus rings in aurum (§7.7). */
+:focus-visible {
+  outline: 2px solid var(--aurum);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---------------------------------------------------------------- primitives */
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Tabular numbers everywhere numbers align. */
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+.muted {
+  color: var(--ash);
+}
+
+.verum {
+  color: var(--verdigris);
+}
+.recorded {
+  color: var(--ash);
+}
+.noise {
+  color: var(--cinnabar);
+}
+.sealed {
+  color: var(--aurum);
+}
+
+.page {
+  width: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/*
+ * Glass panel (§7.3). At most 6 blurred panels on screen; tables and long lists use solid --slab.
+ */
+.glass {
+  background: rgb(18 20 23 / 0.55);
+  backdrop-filter: blur(14px) saturate(120%);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--slab);
+  }
+}
+
+/* Solid panel: no blur (readability and mobile GPU). */
+.panel {
+  background: var(--basalt);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+.slab {
+  background: var(--slab);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--slab);
+  color: var(--marble);
+  font-size: var(--t-14);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.btn:hover {
+  border-color: rgba(236, 230, 218, 0.32);
+  background: var(--slab-raised);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* Primary CTA in aurum (gold appears in at most two places per screen). */
+.btn-primary {
+  background: var(--aurum);
+  border-color: var(--aurum);
+  color: var(--nox);
+}
+.btn-primary:hover {
+  background: #f0bd5e;
+  border-color: #f0bd5e;
+}
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--marble-dim);
+}
+.btn-ghost:hover {
+  background: var(--ash-wash);
+  border-color: transparent;
+  color: var(--marble);
+}
+.btn-sm {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--t-12);
+  border-radius: 8px;
+}
+
+/* Small status chip */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--marble-dim);
+  white-space: nowrap;
+}
+.chip-verum {
+  border-color: rgba(79, 214, 176, 0.4);
+  color: var(--verdigris);
+}
+.chip-noise {
+  border-color: rgba(200, 85, 61, 0.45);
+  color: var(--cinnabar);
+}
+.chip-sealed {
+  border-color: rgba(232, 176, 74, 0.45);
+  color: var(--aurum);
+}
+
+/* Inline text input */
+.input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--slab);
+  color: var(--marble);
+  font-size: var(--t-14);
+}
+.input::placeholder {
+  color: var(--ash);
+}
+.input:focus-visible {
+  outline-offset: 0;
+}
+
+/* Skeletons: sized to the final layout, no layout shift. */
+.skeleton {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--slab) 0%, var(--slab-raised) 50%, var(--slab) 100%);
+  background-size: 200% 100%;
+  animation: skeleton 1.4s ease-in-out infinite;
+}
+@keyframes skeleton {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Types, chain config, metric definitions and zod schemas shared by worker, api and web.",
+  "sideEffects": false,
   "exports": {
     ".": "./index.ts"
   },

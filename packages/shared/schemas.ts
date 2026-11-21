@@ -328,6 +328,9 @@ export const metricsQuerySchema = z.object({ range: z.enum(METRIC_RANGES).defaul
 /** GET /v1/projects/:slug/flags?flag=bot */
 export const flagsQuerySchema = z.object({ flag: walletFlagSchema.optional() });
 
+/** GET /v1/contracts/:address (0x only; the omnibox converts qie1… first). */
+export const contractParamSchema = z.object({ address: addressSchema });
+
 /** GET /v1/projects/:slug/snapshots/:date */
 export const snapshotParamsSchema = z.object({ slug: slugSchema, date: isoDateSchema });
 

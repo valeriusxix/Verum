@@ -10,7 +10,9 @@ contract on QIE mainnet.
 
 > QIE Blockchain Hackathon 3.0 (Mainnet Edition) · Track 5: Developer Infrastructure & Tooling
 
-**Status:** Day 2. `VerumRegistry` is live and verified on testnet; mainnet deploy is Day 9.
+**Status:** Day 6. Indexer, metrics, public API and the web app (landing, leaderboard, dashboard, peek, API docs)
+run against QIE mainnet data. `VerumRegistry` is live and verified on testnet; the register flow is Day 7 and the
+mainnet deploy is Day 9.
 
 | Network | VerumRegistry |
 |---|---|
@@ -170,9 +172,30 @@ JSON, CORS open, read-only, every response `{data, meta:{generated_at, price_sou
 | `GET /v1/projects/:slug/milestones` | Milestones, progress, 90-day clock |
 | `GET /v1/projects/:slug/snapshots[/:date]` | Seals; one Seal includes the exact canonical string that was hashed |
 | `GET /v1/projects/:slug/sync` | Backfill status and progress |
+| `GET /v1/contracts/:address` | Which project tracks a contract (`project: null` if none); used by the omnibox |
 | `GET /v1/chain/pulse` | Today's chain txs, real-activity share, QIE price, oracle health |
 
 Cached 60 s (`/sync` 5 s). Run locally: `pnpm dev:api` (port 8787).
+
+## Web app
+
+Vite + React 18 + TypeScript, React Router, TanStack Query (60 s stale-while-revalidate), custom SVG charts
+(`d3-scale` + `d3-shape`), CSS Modules on the §7.3 tokens, self-hosted Instrument Serif / Geist / Geist Mono.
+
+| Route | |
+|---|---|
+| `/` | Omnibox (address or project name), live chain strip, Recorded vs Verum example, oracle health |
+| `/explore` | Leaderboard: sort any column, filter by track, search; virtualized past 100 rows; cards on mobile |
+| `/p/:slug` | Dashboard: KPIs, daily wallets chart (7d/30d/90d/all, table view), milestones, signals with reasons, retention heatmap, top methods, Seals with in-browser recompute, contracts |
+| `/peek/:address` | Any address, straight from the explorer in the browser: last 10k txs, Recorded numbers only |
+| `/api-docs` | Endpoints, metric definitions, organic filter, score formula, badge format |
+
+```sh
+pnpm dev:api    # http://localhost:8787
+pnpm dev:web    # http://localhost:5173 (reads VITE_API_URL from .env)
+```
+
+Each route is its own lazy chunk; the initial JS on `/` is ~89 KB gzip.
 
 ### README badge
 
