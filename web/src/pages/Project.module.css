@@ -567,3 +567,34 @@
     text-align: left;
   }
 }
+
+.cellAction {
+  margin-top: 6px;
+}
+.pending {
+  margin-top: 16px;
+}
+.h3 {
+  font-size: var(--t-14);
+  font-weight: 500;
+  margin: 0 0 8px;
+}
+.pendingList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: var(--t-12);
+}
+.pendingList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.registered {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border-left: 2px solid var(--verdigris);
+}

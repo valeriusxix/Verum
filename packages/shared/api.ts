@@ -3,6 +3,7 @@
  * Exact-precision numbers (QIE, QUSDC, USD amounts, prices) travel as decimal strings.
  */
 import type { MilestoneMetric, WalletFlag } from './metrics';
+import type { QieNetwork } from './chains';
 import type { PriceSource } from './schemas';
 
 export interface ApiMeta {
@@ -16,7 +17,7 @@ export interface ApiEnvelope<T> {
 }
 
 export interface ApiError {
-  error: { code: 'bad_request' | 'not_found' | 'internal'; message: string; issues?: unknown };
+  error: { code: 'bad_request' | 'not_found' | 'forbidden' | 'rate_limited' | 'internal'; message: string; issues?: unknown };
 }
 
 /** Headline numbers, from the latest rollup (null until a project has been rolled up). */
@@ -95,7 +96,44 @@ export interface ProjectDto {
   logo_url: string | null;
   created_at: string;
   contracts: ContractDto[];
+  /**
+   * Contracts this project registered on-chain that Verum keeps in another, claimed project (owner
+   * decision 21 Nov: unclaimed pages always yield; between claimed projects a contract moves only to
+   * an owner who created it, or who proved it with a creator signature).
+   */
+  pending_claims: PendingClaimDto[];
+  /** Registry the claim lives on (testnet until the Day 9 mainnet deploy); null if unclaimed. */
+  registry_network: QieNetwork | null;
+  /** Wallets the owner declared as team in metadataURI (flagged `team`, §5.3). */
+  team_wallets: string[];
   stats: ProjectStatsDto | null;
+}
+
+export interface PendingClaimDto {
+  address: string;
+  creator_address: string | null;
+  held_by: { slug: string; name: string } | null;
+  /** 'held' = in another claimed project; 'not_contract' = the address has no code. */
+  status: 'held' | 'not_contract';
+}
+
+/** GET /v1/projects/:slug/ownership-message?contract= : the exact text the creator must sign. */
+export interface OwnershipMessageDto {
+  message: string;
+  contract: string;
+  creator: string;
+  owner: string;
+  chain_id: number;
+  registry: string;
+}
+
+/** POST /v1/ownership-proofs response. */
+export interface OwnershipProofDto {
+  slug: string;
+  contract: string;
+  creator: string;
+  owner: string;
+  ownership: OwnershipStatus;
 }
 
 export interface DailyMetricDto {

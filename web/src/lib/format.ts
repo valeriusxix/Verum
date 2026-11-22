@@ -2,11 +2,21 @@
  * Display formatting. Addresses: stored lowercase, shown checksummed and truncated (§12).
  * Time: stored UTC, shown in the viewer's local time with UTC on hover (§12).
  */
+import { LABELS, type MilestoneMetric } from '@verum/shared';
 import { getAddress } from 'viem';
 
 const intFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 export const DASH = '—';
+
+export const MILESTONE_LABEL: Record<MilestoneMetric, string> = {
+  organic_wau: `${LABELS.organic} WAU`,
+  organic_mau: `${LABELS.organic} MAU`,
+  cumulative_wallets: `${LABELS.organic} wallets, all-time`,
+  tx_count_30d: 'Txs, 30 days',
+  usd_volume_30d: 'USD volume, 30 days',
+  d7_retention: 'D7 retention',
+};
 
 export const fmtInt = (n: number | null | undefined) => (n === null || n === undefined ? DASH : intFmt.format(n));
 

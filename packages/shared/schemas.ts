@@ -369,6 +369,16 @@ export const chainPulseSchema = z.object({
   oracle_health: z.array(oracleHealthSchema),
 });
 
+// ---------------------------------------------------------------- ownership proof (§6, owner decision 21 Nov)
+
+/** POST /v1/ownership-proofs: an EIP-191 signature by the contract's creator (65-byte r‖s‖v). */
+export const ownershipProofInputSchema = z.object({
+  slug: slugSchema,
+  contract: addressSchema,
+  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/, 'expected a 65-byte hex signature'),
+});
+export type OwnershipProofInput = z.infer<typeof ownershipProofInputSchema>;
+
 // ---------------------------------------------------------------- register form (§7.6 /register)
 
 export const milestoneInputSchema = z.object({

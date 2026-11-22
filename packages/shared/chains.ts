@@ -21,6 +21,14 @@ export const QIE_MAINNET_RPC_URLS = [
 
 export const QIE_TESTNET_RPC_URLS = ['https://rpc1testnet.qie.digital/'] as const;
 
+/**
+ * Read-only fallback for testnet (21 Nov 2026: rpc1testnet unreachable while the chain kept
+ * producing blocks). Blockscout's eth-rpc answers eth_blockNumber, eth_getLogs and receipts from
+ * its own index; it can't proxy eth_call while the node is down. Only used as the LAST transport
+ * for reads (listener, receipts). Never handed to wallets as a chain RPC.
+ */
+export const QIE_TESTNET_READ_FALLBACK_RPC = 'https://testnet.qie.digital/api/eth-rpc';
+
 export interface ExplorerConfig {
   /** Blockscout UI + API host. */
   readonly url: string;
@@ -78,6 +86,11 @@ export const qieTestnet = defineChain({
 export type QieNetwork = 'mainnet' | 'testnet';
 
 export const NETWORKS = {
-  mainnet: { chain: qie, rpcUrls: QIE_MAINNET_RPC_URLS, explorer: QIE_MAINNET_EXPLORER },
-  testnet: { chain: qieTestnet, rpcUrls: QIE_TESTNET_RPC_URLS, explorer: QIE_TESTNET_EXPLORER },
+  mainnet: { chain: qie, rpcUrls: QIE_MAINNET_RPC_URLS, readRpcUrls: QIE_MAINNET_RPC_URLS, explorer: QIE_MAINNET_EXPLORER },
+  testnet: {
+    chain: qieTestnet,
+    rpcUrls: QIE_TESTNET_RPC_URLS,
+    readRpcUrls: [...QIE_TESTNET_RPC_URLS, QIE_TESTNET_READ_FALLBACK_RPC],
+    explorer: QIE_TESTNET_EXPLORER,
+  },
 } as const satisfies Record<QieNetwork, unknown>;

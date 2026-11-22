@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProjectStatsDto } from '@verum/shared';
+import { privateKeyToAccount } from 'viem/accounts';
 import { createApp, encodeCursor } from '../src/app';
 import { TtlCache } from '../src/cache';
-import { combineSync, ownershipOf, type Repo } from '../src/repo';
+import { combineSync, ownershipOf, type ProofRow, type Repo } from '../src/repo';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
 
@@ -14,6 +15,14 @@ const stats = (over: Partial<ProjectStatsDto> = {}): ProjectStatsDto => ({
   d7_retention_30d: 0, top10_share_30d: 0.976, fresh_single_share_30d: 0.028, verum_score: 55.0452, score_provisional: false,
   flag_counts: { team: 2, bot: 10, burst: 20, fresh_single: 4 }, top_methods: [], ...over,
 });
+
+// Test-only keys (well-known Hardhat accounts 0 and 1). Never funded on QIE.
+const CREATOR = privateKeyToAccount('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80');
+const STRANGER = privateKeyToAccount('0x59c47ca5d4bb6b2c3e7b6c2b6ed4d2c3d0c95b0a6b1b8e0a7fd6b8b9a0b7c0d1');
+const OWNER = '0x7bb1c5aab342892829e7d845bf094ca4a3a12465';
+const CONTRACT = '0x08cd2e72e156d8563b4351eb4065c262a9f553ef';
+const REGISTRY = { network: 'testnet' as const, address: '0xf5b151fccf3c4b79345643f634f29a584d461390' };
+const saved: ProofRow[] = [];
 
 const calls: string[] = [];
 const fakeRepo: Repo = {
@@ -29,7 +38,8 @@ const fakeRepo: Repo = {
   async getProject(slug) {
     return slug === 'qiedex'
       ? { project: { slug, name: 'QIEDEX', track: null, owner_address: null, onchain_project_id: null, claimed: false, website: null,
-          repo: null, logo_url: null, created_at: '2026-11-19T00:00:00.000Z', contracts: [], stats: stats() }, priceSource: 'oracle' }
+          repo: null, logo_url: null, created_at: '2026-11-19T00:00:00.000Z', contracts: [], pending_claims: [], registry_network: null,
+          team_wallets: [], stats: stats() }, priceSource: 'oracle' }
       : null;
   },
   async projectId(slug) {
@@ -63,6 +73,15 @@ const fakeRepo: Repo = {
     return { as_of: '2026-11-20T11:50:00.000Z', day: '2026-11-20', txs_today: 1640, system_txs_today: 550, real_share: 0.665,
       qie_usd: '0.1644', price_source: 'explorer', oracle_health: [], projects_tracked: 3, contracts_tracked: 5 };
   },
+  async proofTarget(slug, contract) {
+    if (slug === 'mine') {
+      return { projectId: 7, onchainId: 3, owner: OWNER, claimed: true, listed: contract === CONTRACT,
+        creator: contract === CONTRACT ? CREATOR.address.toLowerCase() : null };
+    }
+    if (slug === 'qiedex') return { projectId: 2, onchainId: null, owner: null, claimed: false, listed: true, creator: CREATOR.address.toLowerCase() };
+    return null;
+  },
+  async saveProof(r) { saved.push(r); },
   async badgeStats(slug) {
     if (slug === 'qiedex') return stats();
     if (slug === 'broq') return stats({ verum_score: 55.6, score_provisional: true });
@@ -209,4 +228,70 @@ test('contract lookup: tracked -> its project; untracked -> project null (200); 
   // A mixed-case address with a wrong checksum is rejected, never silently re-checksummed (§12).
   assert.equal((await get(a, '/v1/contracts/0x08CD2e72e156D8563B4351eb4065C262A9f553Ef')).res.status, 400);
   assert.equal((await get(a, '/v1/contracts/qiedex')).res.status, 400);
+});
+
+const post = async (a: ReturnType<typeof app>, path: string, body: unknown, ip = '1.2.3.4') => {
+  const res = await a.request(`http://api.test${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify(body),
+  });
+  return { res, json: (await res.json()) as any };
+};
+const proofApp = (limit?: number) =>
+  createApp(fakeRepo, { now: () => NOW, cache: new TtlCache(100, () => NOW), log: () => {}, registry: REGISTRY, proofRateLimit: limit });
+
+test('ownership message binds contract, on-chain id, owner, registry and chain', async () => {
+  const { res, json } = await get(proofApp(), `/v1/projects/mine/ownership-message?contract=${CONTRACT}`);
+  assert.equal(res.status, 200);
+  assert.equal(json.data.creator, CREATOR.address.toLowerCase());
+  assert.equal(json.data.chain_id, 1983);
+  assert.equal(
+    json.data.message,
+    [
+      'Verum ownership proof',
+      '',
+      'I created contract 0x08cd2e72e156D8563B4351eb4065C262A9f553Ef and confirm it belongs to the Verum project "mine" (#3), owned by 0x7bb1c5aaB342892829e7d845bF094CA4a3a12465.',
+      '',
+      'Registry: 0xF5B151fCcf3C4b79345643f634f29A584d461390',
+      'Chain: 1983',
+    ].join('\n'),
+  );
+  const a = proofApp();
+  assert.equal((await get(a, '/v1/projects/qiedex/ownership-message?contract=' + CONTRACT)).res.status, 400, 'unclaimed project');
+  assert.equal((await get(a, '/v1/projects/mine/ownership-message?contract=0x3f43da82ec9a4f5285f10faf1f26eca7319e5da5')).res.status, 400, 'not listed');
+  assert.equal((await get(a, '/v1/projects/nope-nope/ownership-message?contract=' + CONTRACT)).res.status, 404);
+  assert.equal((await get(app(), '/v1/projects/mine/ownership-message?contract=' + CONTRACT)).res.status, 404, 'no registry configured');
+});
+
+test('ownership proof: creator signature stored; wrong signer -> 403; never cached; rate-limited', async () => {
+  const a = proofApp(3);
+  const { json: m } = await get(a, `/v1/projects/mine/ownership-message?contract=${CONTRACT}`);
+  const good = await CREATOR.signMessage({ message: m.data.message });
+  const bad = await STRANGER.signMessage({ message: m.data.message });
+
+  const forged = await post(a, '/v1/ownership-proofs', { slug: 'mine', contract: CONTRACT, signature: bad });
+  assert.equal(forged.res.status, 403);
+  assert.equal(forged.json.error.code, 'forbidden');
+  assert.equal(saved.length, 0);
+
+  const okRes = await post(a, '/v1/ownership-proofs', { slug: 'mine', contract: CONTRACT, signature: good });
+  assert.equal(okRes.res.status, 200);
+  assert.equal(okRes.res.headers.get('cache-control'), 'no-store');
+  assert.equal(okRes.json.data.ownership, 'owner_verified');
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]!.owner, OWNER);
+  assert.equal(saved[0]!.message, m.data.message);
+
+  assert.equal((await post(a, '/v1/ownership-proofs', { slug: 'mine', contract: CONTRACT, signature: '0x12' })).res.status, 400);
+  assert.equal((await post(a, '/v1/ownership-proofs', { slug: 'mine', contract: CONTRACT, signature: good })).res.status, 429, '4th call in a minute');
+  assert.equal((await post(a, '/v1/ownership-proofs', { slug: 'mine', contract: CONTRACT, signature: good }, '5.6.7.8')).res.status, 200, 'other IP');
+
+  const pre = await a.request('http://api.test/v1/ownership-proofs', {
+    method: 'OPTIONS', headers: { origin: 'https://verum.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'content-type' },
+  });
+  assert.match(pre.headers.get('access-control-allow-methods') ?? '', /POST/);
+});
+
+test('ownership: a creator proof for the current owner also verifies', () => {
+  assert.equal(ownershipOf('0xb', '0xa', true, true), 'owner_verified');
+  assert.equal(ownershipOf('0xb', '0xa', false, true), 'unclaimed');
 });

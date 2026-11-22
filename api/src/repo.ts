@@ -26,6 +26,8 @@ import {
   type SyncStatus,
   type WalletFlag,
   type PriceSource,
+  type PendingClaimDto,
+  type QieNetwork,
 } from '@verum/shared';
 import type { Sql } from './db';
 
@@ -54,8 +56,32 @@ export interface Repo {
   snapshot(projectId: number, date: string): Promise<SnapshotDto | null>;
   sync(projectId: number): Promise<SyncDto>;
   pulse(): Promise<ChainPulseDto | null>;
+  /** What an ownership proof for (slug, contract) must bind to; null when the project is unknown. */
+  proofTarget(slug: string, contract: string): Promise<ProofTarget | null>;
+  saveProof(p: ProofRow): Promise<void>;
   /** Value of one project_stats column for the badge; undefined when the project is unknown. */
   badgeStats(slug: string): Promise<ProjectStatsDto | null | undefined>;
+}
+
+export interface ProofTarget {
+  projectId: number;
+  onchainId: number | null;
+  owner: string | null;
+  /** Claimed on the current registry network. */
+  claimed: boolean;
+  /** The project lists this contract on-chain, or Verum tracks it for the project. */
+  listed: boolean;
+  /** Explorer creator (null if Verum doesn't know the contract, or a factory made it). */
+  creator: string | null;
+}
+
+export interface ProofRow {
+  projectId: number;
+  contract: string;
+  creator: string;
+  owner: string;
+  message: string;
+  signature: string;
 }
 
 const num = (x: unknown): number | null => (x === null || x === undefined ? null : Number(x));
@@ -74,8 +100,9 @@ export const combineSync = (rows: { status: SyncStatus; progress: number; last_s
   };
 };
 
-export const ownershipOf = (creator: string | null, owner: string | null, claimed: boolean): OwnershipStatus =>
-  !claimed || !owner ? 'unclaimed' : creator !== null && creator === owner ? 'owner_verified' : 'unverified_claim';
+/** §6: verified when the creator is the owner, or the creator signed an ownership proof for this owner. */
+export const ownershipOf = (creator: string | null, owner: string | null, claimed: boolean, hasProof = false): OwnershipStatus =>
+  !claimed || !owner ? 'unclaimed' : hasProof || (creator !== null && creator === owner) ? 'owner_verified' : 'unverified_claim';
 
 const statsDto = (s: Record<string, unknown>): ProjectStatsDto => ({
   as_of: iso(s.as_of as Date)!,
@@ -110,7 +137,7 @@ const STATS_COLUMNS = `s.as_of, s.raw_dau, s.organic_dau, s.raw_wau, s.organic_w
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export const createPgRepo = (sql: Sql): Repo => {
+export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'): Repo => {
   const ORDER = {
     organic_wau: sql`s.organic_wau`,
     growth_7d: sql`s.growth_7d`,
@@ -148,14 +175,25 @@ export const createPgRepo = (sql: Sql): Repo => {
 
     async getProject(slug) {
       const [p] = await sql`
-        select id, slug, name, track, owner_address, onchain_project_id::text, claimed, website, repo, logo_url, created_at
+        select id, slug, name, track, owner_address, onchain_project_id::text, claimed, website, repo, logo_url, created_at,
+          registry_network
         from projects where slug = ${slug}`;
       if (!p) return null;
       const contracts = await sql`
         select c.address, c.label, c.creator_address, c.verified, c.first_block::text, c.last_synced_block::text,
-          coalesce(sp.status, 'queued') as status
+          coalesce(sp.status, 'queued') as status,
+          exists (select 1 from ownership_proofs op
+                  where op.project_id = c.project_id and op.contract = c.address and op.owner = ${p.owner_address ?? ''}) as proven
         from contracts c left join sync_progress sp on sp.contract = c.address
         where c.project_id = ${p.id} order by c.address`;
+      const pending = await sql`
+        select pc.contract as address, c.creator_address, h.slug as held_slug, h.name as held_name
+        from project_claims pc
+        left join contracts c on c.address = pc.contract
+        left join projects h on h.id = c.project_id
+        where pc.project_id = ${p.id} and c.project_id is distinct from ${p.id}
+        order by pc.contract`;
+      const team = await sql`select address from team_wallets where project_id = ${p.id} order by address`;
       const [s] = await sql.unsafe(`select ${STATS_COLUMNS} from project_stats s where s.project_id = $1`, [p.id]);
       const [ps] = await sql`
         select price_source from daily_metrics where project_id = ${p.id} and price_source is not null order by day desc limit 1`;
@@ -176,12 +214,23 @@ export const createPgRepo = (sql: Sql): Repo => {
             label: c.label,
             creator_address: c.creator_address,
             verified: c.verified,
-            ownership: ownershipOf(c.creator_address, p.owner_address, p.claimed),
+            ownership: ownershipOf(c.creator_address, p.owner_address, p.claimed, c.proven),
             first_block: num(c.first_block),
             last_synced_block: num(c.last_synced_block),
             sync_status: c.status,
           }),
         ),
+        pending_claims: pending.map(
+          (r): PendingClaimDto => ({
+            address: r.address,
+            creator_address: r.creator_address,
+            held_by: r.held_slug ? { slug: r.held_slug, name: r.held_name } : null,
+            // No contracts row at all: the registrant listed an address with no code.
+            status: r.held_slug || r.creator_address !== null ? 'held' : 'not_contract',
+          }),
+        ),
+        registry_network: p.claimed ? (p.registry_network as QieNetwork | null) : null,
+        team_wallets: team.map((t) => t.address as string),
         stats: s ? statsDto(s) : null,
       };
       return { project, priceSource: (ps?.price_source as PriceSource | undefined) ?? null };
@@ -292,6 +341,32 @@ export const createPgRepo = (sql: Sql): Repo => {
         projects_tracked: p.projects_tracked,
         contracts_tracked: p.contracts_tracked,
       };
+    },
+
+    async proofTarget(slug, contract) {
+      const [p] = await sql`
+        select id, onchain_project_id::text, owner_address, (claimed and registry_network = ${registryNetwork}) as claimed
+        from projects where slug = ${slug}`;
+      if (!p) return null;
+      const [c] = await sql`select project_id, creator_address from contracts where address = ${contract}`;
+      const [claim] = await sql`select 1 from project_claims where project_id = ${p.id} and contract = ${contract}`;
+      return {
+        projectId: p.id,
+        onchainId: num(p.onchain_project_id),
+        owner: p.owner_address,
+        claimed: Boolean(p.claimed),
+        listed: Boolean(claim) || c?.project_id === p.id,
+        creator: c?.creator_address ?? null,
+      };
+    },
+
+    async saveProof(r) {
+      await sql`
+        insert into ownership_proofs (project_id, contract, creator, owner, message, signature)
+        values (${r.projectId}, ${r.contract}, ${r.creator}, ${r.owner}, ${r.message}, ${r.signature})
+        on conflict (project_id, contract) do update set
+          creator = excluded.creator, owner = excluded.owner, message = excluded.message,
+          signature = excluded.signature, created_at = now()`;
     },
 
     async badgeStats(slug) {

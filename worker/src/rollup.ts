@@ -107,6 +107,18 @@ const loadRows = async (d: RollupDeps, addresses: string[]): Promise<TxRow[]> =>
   }
 };
 
+/** Everything besides txs that changes a project's flags: owner, declared team, contracts + creators. */
+export const rollupInputsKey = (
+  owner: string | null,
+  teamWallets: readonly string[],
+  contracts: readonly { address: string; creator_address: string | null }[],
+) =>
+  JSON.stringify({
+    owner,
+    team: [...teamWallets].sort(),
+    contracts: contracts.map((c) => `${c.address}:${c.creator_address ?? ''}`).sort(),
+  });
+
 export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Date.now(), opts: { force?: boolean } = {}) => {
   const contracts = await d.sql<{ address: string; creator_address: string | null; last_synced_block: string | null }[]>`
     select address, creator_address, last_synced_block::text from contracts where project_id = ${projectId}`;
@@ -114,11 +126,21 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const [project] = await d.sql<{ owner_address: string | null; slug: string }[]>`
     select owner_address, slug from projects where id = ${projectId}`;
   const lastBlock = Math.max(...contracts.map((c) => Number(c.last_synced_block)));
+  const teamWallets = (await d.sql<{ address: string }[]>`
+    select address from team_wallets where project_id = ${projectId} order by address`).map((r) => r.address);
+  const inputsKey = rollupInputsKey(project?.owner_address ?? null, teamWallets, contracts);
 
-  // Skip if nothing new was synced and the last rollup is recent (the windows barely moved).
-  const [prev] = await d.sql<{ last_block: string | null; as_of: Date }[]>`
-    select last_block::text, as_of from project_stats where project_id = ${projectId}`;
-  if (!opts.force && prev && Number(prev.last_block) === lastBlock && nowMs - prev.as_of.getTime() < STALE_ROLLUP_MS) {
+  // Skip if nothing new was synced, the inputs (owner, team, contracts) are the same and the last
+  // rollup is recent (the windows barely moved).
+  const [prev] = await d.sql<{ last_block: string | null; as_of: Date; inputs_key: string | null }[]>`
+    select last_block::text, as_of, inputs_key from project_stats where project_id = ${projectId}`;
+  if (
+    !opts.force &&
+    prev &&
+    Number(prev.last_block) === lastBlock &&
+    prev.inputs_key === inputsKey &&
+    nowMs - prev.as_of.getTime() < STALE_ROLLUP_MS
+  ) {
     return null;
   }
 
@@ -133,7 +155,7 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const creators = new Map<string, string>();
   for (const c of contracts) if (c.creator_address) creators.set(c.creator_address, c.address);
   const chainTxCount = await withConnRetry(d, 'chain tx counts', () => chainTxCounts(d, [...new Set(freshSingleCandidates(txs))], nowMs));
-  const flags = computeFlags({ txs, creators, owner: project?.owner_address ?? null, teamWallets: [], chainTxCount });
+  const flags = computeFlags({ txs, creators, owner: project?.owner_address ?? null, teamWallets, chainTxCount });
   const organic = organicSet(txs, flags);
 
   const firstDay = txs[0]?.day ?? dayIndex(nowMs);
@@ -142,7 +164,7 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const cohortRows = cohorts(txs, organic, nowMs);
   const summary = summarize(txs, flags, organic, cohortRows, prices, nowMs);
 
-  await withConnRetry(d, 'write', () => writeRollup(d, projectId, nowMs, lastBlock, daily, cohortRows, flags, summary));
+  await withConnRetry(d, 'write', () => writeRollup(d, projectId, nowMs, lastBlock, inputsKey, daily, cohortRows, flags, summary));
 
   d.log.info('rollup', {
     project: project?.slug,
@@ -160,6 +182,7 @@ const writeRollup = async (
   projectId: number,
   nowMs: number,
   lastBlock: number,
+  inputsKey: string,
   daily: ReturnType<typeof dailyMetrics>,
   cohortRows: ReturnType<typeof cohorts>,
   flags: ReturnType<typeof computeFlags>,
@@ -177,6 +200,7 @@ const writeRollup = async (
       project_id: projectId,
       as_of: new Date(nowMs),
       last_block: lastBlock,
+      inputs_key: inputsKey,
       ...summary,
       flag_counts: tx.json(summary.flag_counts),
       top_methods: tx.json(summary.top_methods),

@@ -24,6 +24,8 @@ export const PEEK_TX_LIMIT = 10_000;
 // §3 worker schedule
 export const SYNC_INTERVAL_MS = 2 * 60_000;
 export const ROLLUP_INTERVAL_MS = 10 * 60_000;
+/** Registry listener: often enough that /register's progress bar starts within seconds (Day 7). */
+export const REGISTRY_POLL_MS = 30_000;
 /** Daily snapshot attester runs at 00:05 UTC. */
 export const ATTESTER_CRON_UTC = '5 0 * * *';
 

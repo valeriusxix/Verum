@@ -10,3 +10,4 @@ export * from './deployments';
 export * from './wallet';
 export * from './snapshot';
 export * from './api';
+export * from './onboarding';

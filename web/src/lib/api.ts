@@ -7,6 +7,9 @@ import type {
   ChainPulseDto,
   CohortDto,
   ContractLookupDto,
+  OwnershipMessageDto,
+  OwnershipProofDto,
+  OwnershipProofInput,
   DailyMetricDto,
   FlagDto,
   MilestonesDto,
@@ -32,10 +35,10 @@ export class ApiRequestError extends Error {
   }
 }
 
-const get = async <T>(path: string, signal?: AbortSignal): Promise<ApiEnvelope<T>> => {
+const request = async <T>(path: string, init: RequestInit = {}): Promise<ApiEnvelope<T>> => {
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { signal, headers: { accept: 'application/json' } });
+    res = await fetch(`${API_URL}${path}`, { ...init, headers: { accept: 'application/json', ...init.headers } });
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     throw new ApiRequestError(0, 'network', 'The Verum API is unreachable. Check your connection and try again.');
@@ -54,6 +57,8 @@ const get = async <T>(path: string, signal?: AbortSignal): Promise<ApiEnvelope<T
   }
   return (await res.json()) as ApiEnvelope<T>;
 };
+
+const get = <T>(path: string, signal?: AbortSignal) => request<T>(path, { signal });
 
 const enc = encodeURIComponent;
 
@@ -86,4 +91,12 @@ export const api = {
   sync: (slug: string, signal?: AbortSignal) => get<SyncDto>(`/v1/projects/${enc(slug)}/sync`, signal),
   pulse: (signal?: AbortSignal) => get<ChainPulseDto>('/v1/chain/pulse', signal),
   contract: (address: string, signal?: AbortSignal) => get<ContractLookupDto>(`/v1/contracts/${enc(address)}`, signal),
+  ownershipMessage: (slug: string, contract: string, signal?: AbortSignal) =>
+    get<OwnershipMessageDto>(`/v1/projects/${enc(slug)}/ownership-message?contract=${enc(contract)}`, signal),
+  submitOwnershipProof: (input: OwnershipProofInput) =>
+    request<OwnershipProofDto>('/v1/ownership-proofs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
 };

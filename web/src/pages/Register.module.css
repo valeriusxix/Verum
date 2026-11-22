@@ -1,0 +1,181 @@
+.header {
+  padding-top: 40px;
+  max-width: 72ch;
+}
+.h1 {
+  font-size: var(--t-44);
+  line-height: 1.05;
+  margin: 0 0 12px;
+}
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+  max-width: 880px;
+}
+.step {
+  padding: 20px 24px 24px;
+  min-width: 0;
+}
+.stepHead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.stepNo {
+  font-size: var(--t-12);
+  color: var(--ash);
+  letter-spacing: 0.08em;
+}
+.h2 {
+  font-size: var(--t-20);
+  font-weight: 500;
+  margin: 0;
+}
+.stepAside {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--t-12);
+  color: var(--ash);
+}
+.stepBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.label {
+  font-size: var(--t-12);
+  color: var(--marble-dim);
+}
+.msg {
+  font-size: var(--t-12);
+  line-height: 1.5;
+  margin: 0;
+}
+.listRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.listInput {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: var(--t-12);
+  min-height: 18px;
+  padding-left: 2px;
+}
+.note {
+  flex-basis: 100%;
+  color: var(--marble-dim);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.slotCustom {
+  display: grid;
+  gap: 8px;
+}
+.review {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 20px;
+  margin: 0;
+  font-size: var(--t-14);
+}
+.review dt {
+  color: var(--ash);
+}
+.review dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.addrList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.msList {
+  margin: 0;
+  padding-left: 18px;
+}
+.testnet {
+  color: var(--marble-dim);
+  border-left: 2px solid var(--hairline-strong);
+  padding-left: 10px;
+}
+.problems {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--t-12);
+  color: var(--marble-dim);
+}
+.submitRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 880px;
+}
+
+@media (max-width: 720px) {
+  .grid,
+  .slots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .step {
+    padding: 16px;
+  }
+  .h1 {
+    font-size: var(--t-28);
+  }
+  .review {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .review dd {
+    margin-bottom: 8px;
+  }
+}

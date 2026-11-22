@@ -13,25 +13,17 @@ import {
   type ProjectStatsDto,
   type WalletFlag,
 } from '@verum/shared';
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Address, Empty, ErrorNote, SealStamp, Skeleton, Time, TxLink } from '../components/bits';
 import { REGISTRY } from '../lib/env';
-import { DASH, fmtDay, fmtInt, fmtPct, fmtUsd, shortHash } from '../lib/format';
+import { DASH, MILESTONE_LABEL, fmtDay, fmtInt, fmtPct, fmtUsd, shortHash } from '../lib/format';
 import { methodLabel, useMethodNames } from '../lib/methods';
 import { useCohorts, useFlags, useMetrics, useMilestones, useSnapshots } from '../lib/queries';
 import type { RecomputeResult } from '../lib/seal';
 import s from './Project.module.css';
 
 // ---------------------------------------------------------------- 4. milestones
-
-const MILESTONE_LABEL: Record<MilestoneMetric, string> = {
-  organic_wau: `${LABELS.organic} WAU`,
-  organic_mau: `${LABELS.organic} MAU`,
-  cumulative_wallets: `${LABELS.organic} wallets, all-time`,
-  tx_count_30d: 'Txs, 30 days',
-  usd_volume_30d: 'USD volume, 30 days',
-  d7_retention: 'D7 retention',
-};
 
 const fmtMilestone = (metric: MilestoneMetric, v: string | null) =>
   v === null ? DASH : metric === 'd7_retention' ? fmtPct(Number(v)) : metric === 'usd_volume_30d' ? fmtUsd(v) : fmtInt(Number(v));
@@ -485,12 +477,24 @@ export const SealsPanel = ({ slug }: { slug: string }) => {
 
 // ---------------------------------------------------------------- 9. contracts
 
+// wagmi loads only when a creator-signature button is on screen.
+const ProveOwnership = lazy(() => import('../wallet/ProveOwnership'));
+const ProveButton = (p: { slug: string; contract: string; creator: string }) => (
+  <Suspense fallback={<button type="button" className="btn btn-sm" disabled>Sign as creator</button>}>
+    <ProveOwnership {...p} />
+  </Suspense>
+);
+
 const OWNERSHIP: Record<ContractDto['ownership'], { label: string; cls: string; title: string }> = {
-  owner_verified: { label: 'Owner verified', cls: 'chip chip-verum', title: 'The contract creator (explorer) is the project owner.' },
+  owner_verified: {
+    label: 'Owner verified',
+    cls: 'chip chip-verum',
+    title: 'The contract creator (explorer) is the project owner, or signed a proof for this owner.',
+  },
   unverified_claim: {
     label: 'Unverified claim',
     cls: 'chip chip-noise',
-    title: 'The creator isn’t the project owner. It stays unverified until the owner signs a message from the creator wallet.',
+    title: 'The creator isn’t the project owner. It stays unverified until the creator wallet signs an ownership proof.',
   },
   unclaimed: { label: 'Unclaimed', cls: 'chip', title: 'Pre-indexed. No owner has claimed this project yet.' },
 };
@@ -503,6 +507,12 @@ export const ContractsPanel = ({ project }: { project: ProjectDto | null }) => (
       </h2>
       {project && <span className="muted mono">{project.contracts.length} tracked</span>}
     </div>
+    {project && project.claimed && project.contracts.some((c) => c.ownership === 'unverified_claim') && (
+      <p className={`${s.note} muted`}>
+        An unverified contract becomes verified when the wallet that deployed it signs a short message for this project (no transaction, no
+        gas): connect that wallet and press “Sign as creator”.
+      </p>
+    )}
     {!project ? (
       <Skeleton h={100} />
     ) : project.contracts.length === 0 ? (
@@ -533,6 +543,11 @@ export const ContractsPanel = ({ project }: { project: ProjectDto | null }) => (
                     <span className={o.cls} title={o.title}>
                       {o.label}
                     </span>
+                    {c.ownership === 'unverified_claim' && c.creator_address && (
+                      <div className={s.cellAction}>
+                        <ProveButton slug={project.slug} contract={c.address} creator={c.creator_address} />
+                      </div>
+                    )}
                   </td>
                   <td>{c.creator_address ? <Address address={c.creator_address} link /> : <span className="muted">{DASH}</span>}</td>
                   <td>
@@ -546,5 +561,31 @@ export const ContractsPanel = ({ project }: { project: ProjectDto | null }) => (
         </table>
       </div>
     )}
+    {project && project.pending_claims.length > 0 && <PendingClaims project={project} />}
   </section>
+);
+
+/** Contracts this project listed on-chain that Verum keeps elsewhere (owner decision 21 Nov). */
+const PendingClaims = ({ project }: { project: ProjectDto }) => (
+  <div className={s.pending}>
+    <h3 className={s.h3}>Listed on-chain, not counted here</h3>
+    <ul className={s.pendingList}>
+      {project.pending_claims.map((c) => (
+        <li key={c.address}>
+          <Address address={c.address} link />
+          {c.status === 'not_contract' ? (
+            <span className="noise">No contract at this address on QIE mainnet.</span>
+          ) : (
+            <>
+              <span className="muted">
+                Held by {c.held_by ? <Link to={`/p/${c.held_by.slug}`}>{c.held_by.name}</Link> : 'another project'}. It moves here when its
+                creator{c.creator_address ? <> (<Address address={c.creator_address} />)</> : null} signs an ownership proof for this project.
+              </span>
+              {c.creator_address && <ProveButton slug={project.slug} contract={c.address} creator={c.creator_address} />}
+            </>
+          )}
+        </li>
+      ))}
+    </ul>
+  </div>
 );

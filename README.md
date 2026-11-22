@@ -10,9 +10,9 @@ contract on QIE mainnet.
 
 > QIE Blockchain Hackathon 3.0 (Mainnet Edition) · Track 5: Developer Infrastructure & Tooling
 
-**Status:** Day 6. Indexer, metrics, public API and the web app (landing, leaderboard, dashboard, peek, API docs)
-run against QIE mainnet data. `VerumRegistry` is live and verified on testnet; the register flow is Day 7 and the
-mainnet deploy is Day 9.
+**Status:** Day 7. Indexer, metrics, public API and the web app (landing, leaderboard, dashboard, peek, API docs,
+register/claim) run against QIE mainnet data. Until the Day 9 mainnet deploy, registrations go to the verified
+`VerumRegistry` on QIE testnet, while every number is measured on mainnet.
 
 | Network | VerumRegistry |
 |---|---|
@@ -173,9 +173,11 @@ JSON, CORS open, read-only, every response `{data, meta:{generated_at, price_sou
 | `GET /v1/projects/:slug/snapshots[/:date]` | Seals; one Seal includes the exact canonical string that was hashed |
 | `GET /v1/projects/:slug/sync` | Backfill status and progress |
 | `GET /v1/contracts/:address` | Which project tracks a contract (`project: null` if none); used by the omnibox |
+| `GET /v1/projects/:slug/ownership-message?contract=` | The exact EIP-191 text a contract's creator signs to prove it belongs to the project |
+| `POST /v1/ownership-proofs` | `{slug, contract, signature}`: the one write route. Verified against the creator, never cached, rate-limited |
 | `GET /v1/chain/pulse` | Today's chain txs, real-activity share, QIE price, oracle health |
 
-Cached 60 s (`/sync` 5 s). Run locally: `pnpm dev:api` (port 8787).
+GETs are cached 60 s (`/sync` 5 s). Run locally: `pnpm dev:api` (port 8787).
 
 ## Web app
 
@@ -189,13 +191,14 @@ Vite + React 18 + TypeScript, React Router, TanStack Query (60 s stale-while-rev
 | `/p/:slug` | Dashboard: KPIs, daily wallets chart (7d/30d/90d/all, table view), milestones, signals with reasons, retention heatmap, top methods, Seals with in-browser recompute, contracts |
 | `/peek/:address` | Any address, straight from the explorer in the browser: last 10k txs, Recorded numbers only |
 | `/api-docs` | Endpoints, metric definitions, organic filter, score formula, badge format |
+| `/register`, `/claim/:slug` | One page: connect QIE Wallet, project details, contracts checked live on the explorer, team wallets, 3 milestones (presets), review, one `registerFull` signature |
 
 ```sh
 pnpm dev:api    # http://localhost:8787
 pnpm dev:web    # http://localhost:5173 (reads VITE_API_URL from .env)
 ```
 
-Each route is its own lazy chunk; the initial JS on `/` is ~89 KB gzip.
+Each route is its own lazy chunk; wagmi loads only for register/claim, Watch and creator signatures. The initial JS on `/` is ~94 KB gzip.
 
 ### README badge
 

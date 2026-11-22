@@ -20,12 +20,29 @@ export interface Rpc {
 }
 
 export const createRpc = (network: QieNetwork): Rpc => {
-  const { chain, rpcUrls } = NETWORKS[network];
+  const { chain, rpcUrls, readRpcUrls } = NETWORKS[network];
   const transport = (url: string) => http(url, { batch: { batchSize: ORIGIN_BATCH_SIZE }, timeout: 30_000, retryCount: 2 });
+  // Read-only fallbacks (testnet explorer eth-rpc) take one call per request: no batching.
+  const readOnly = readRpcUrls.filter((u) => !(rpcUrls as readonly string[]).includes(u)).map((url) => http(url, { timeout: 30_000, retryCount: 1 }));
   return {
-    client: createPublicClient({ chain, transport: fallback(rpcUrls.map(transport)) }) as PublicClient,
+    client: createPublicClient({ chain, transport: fallback([...rpcUrls.map(transport), ...readOnly]) }) as PublicClient,
     pool: rpcUrls.map((url) => createPublicClient({ chain, transport: transport(url) }) as PublicClient),
   };
+};
+
+/**
+ * Light client for the registry listener (getBlockNumber + getLogs on one address). Short timeouts
+ * and latency ranking, so an unreachable endpoint (rpc1testnet, 21 Nov) costs seconds, not minutes.
+ */
+export const createRegistryClient = (network: QieNetwork): PublicClient => {
+  const { chain, readRpcUrls } = NETWORKS[network];
+  return createPublicClient({
+    chain,
+    transport: fallback(
+      readRpcUrls.map((url) => http(url, { timeout: 6_000, retryCount: 0 })),
+      { rank: { interval: 60_000, timeout: 5_000 } },
+    ),
+  }) as PublicClient;
 };
 
 export interface TopLevelTx {

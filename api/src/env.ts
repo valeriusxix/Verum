@@ -7,6 +7,13 @@ const envSchema = z.object({
     .optional()
     .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined)),
   PORT: z.coerce.number().int().positive().default(8787),
+  VERUM_NETWORK: z.enum(['mainnet', 'testnet']).default('mainnet'),
+  /** Registry that ownership proofs are bound to (same rule as the worker: defaults to VERUM_NETWORK). */
+  REGISTRY_NETWORK: z.enum(['mainnet', 'testnet']).optional(),
+  REGISTRY_ADDRESS: z
+    .string()
+    .optional()
+    .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined)),
 });
 
 export type Env = z.infer<typeof envSchema>;

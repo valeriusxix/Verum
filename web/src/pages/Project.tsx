@@ -2,7 +2,8 @@
  * `/p/:slug` Project dashboard (§7.6), in the order a judge reads it:
  * header · KPI row · main chart · milestones · signal panel · cohorts · top methods · Seals · contracts.
  * Every number comes from the API (Postgres); nothing is recomputed here (§12). Skeletons are sized
- * to the final layout. The Watch button (an on-chain tx) arrives with wagmi on Day 7.
+ * to the final layout. The Watch button is an on-chain tx; it and the creator-signature buttons load
+ * wagmi lazily, so the dashboard's own chunk stays wallet-free.
  */
 import {
   LABELS,
@@ -14,18 +15,20 @@ import {
   type ProjectDto,
   type ProjectStatsDto,
 } from '@verum/shared';
-import { useState, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ErrorNote, ExtIcon, PROVISIONAL_REASON, ProvisionalBadge, Rule, Skeleton, Time } from '../components/bits';
+import { Suspense, lazy, useState, type ReactNode } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { ErrorNote, ExtIcon, PROVISIONAL_REASON, ProvisionalBadge, Rule, Skeleton, Time, TxLink } from '../components/bits';
 import { Omnibox } from '../components/Omnibox';
 import { WalletsChart } from '../components/WalletsChart';
 import { ApiRequestError, type MetricRange } from '../lib/api';
-import { badgeMarkdown, badgeUrl, projectUrl } from '../lib/env';
+import { REGISTRY, badgeMarkdown, badgeUrl, projectUrl } from '../lib/env';
 import { DASH, fmtDecimal, fmtInt, fmtPct, fmtScore, fmtUsd, trackLabel } from '../lib/format';
 import { useCopy, useDocumentTitle } from '../lib/hooks';
 import { useMetrics, useProject, useSync } from '../lib/queries';
 import { CohortPanel, ContractsPanel, MethodsPanel, MilestonesPanel, SealsPanel, SignalPanel } from './ProjectSections';
 import s from './Project.module.css';
+
+const WatchButton = lazy(() => import('../wallet/WatchButton'));
 
 const def = (id: (typeof METRIC_DEFINITIONS)[number]['id']) => METRIC_DEFINITIONS.find((d) => d.id === id)?.definition ?? '';
 
@@ -173,14 +176,19 @@ const Header = ({ project }: { project: ProjectDto }) => {
           <div className={s.meta}>
             {project.track !== null && <span className="chip">{trackLabel(project.track)}</span>}
             {project.claimed ? (
-              <span className="chip chip-verum">Claimed</span>
+              <span
+                className="chip chip-verum"
+                title={project.registry_network === 'testnet' ? 'Claimed on the QIE testnet registry (until the mainnet registry deploy).' : undefined}
+              >
+                Claimed{project.registry_network === 'testnet' ? ' · testnet' : ''}
+              </span>
             ) : (
               <Link to={`/claim/${project.slug}`} className={s.claimLink}>
                 Unclaimed — is this yours?
               </Link>
             )}
             {ownerVerified && (
-              <span className="chip chip-verum" title="Every contract’s creator is the project owner">
+              <span className="chip chip-verum" title="Every contract’s creator is the project owner, or signed a proof for this owner">
                 Owner verified
               </span>
             )}
@@ -198,6 +206,11 @@ const Header = ({ project }: { project: ProjectDto }) => {
         </div>
       </div>
       <div className={s.actions}>
+        {project.claimed && project.onchain_project_id !== null && REGISTRY && project.registry_network === REGISTRY.network && (
+          <Suspense fallback={<button type="button" className="btn" disabled>Watch</button>}>
+            <WatchButton onchainId={project.onchain_project_id} />
+          </Suspense>
+        )}
         <button type="button" className="btn" onClick={() => void share.copy(projectUrl(project.slug))}>
           {share.copied ? 'Link copied' : 'Share'}
         </button>
@@ -280,16 +293,35 @@ const NotFound = ({ slug }: { slug: string }) => (
   </div>
 );
 
+/** Shown after /register redirects here, until the registry listener has recorded the claim. */
+const Registered = ({ tx }: { tx: string }) => (
+  <div className={`${s.registered} panel`} role="status">
+    Registered on-chain <TxLink hash={tx} base={REGISTRY?.explorer} />. Verum’s registry listener picks it up within about a minute, then
+    backfills your contracts. This page updates by itself.
+  </div>
+);
+
 export default function Project() {
   const { slug = '' } = useParams();
-  const project = useProject(slug);
+  const registeredTx = (useLocation().state as { registeredTx?: string } | null)?.registeredTx ?? null;
+  const project = useProject(slug, registeredTx !== null);
   const p = project.data?.data;
   useDocumentTitle(p ? `${p.name} · Verum` : 'Verum');
 
   if (project.isError) {
+    const notFound = project.error instanceof ApiRequestError && project.error.status === 404;
+    if (notFound && registeredTx) {
+      return (
+        <div className="page" style={{ paddingTop: 40 }}>
+          <h1 className={`${s.h1} display`}>/p/{slug}</h1>
+          <Registered tx={registeredTx} />
+          <Skeleton h={120} />
+        </div>
+      );
+    }
     return (
       <div className="page">
-        {project.error instanceof ApiRequestError && project.error.status === 404 ? (
+        {notFound ? (
           <NotFound slug={slug} />
         ) : (
           <div className={s.notFound}>
@@ -304,6 +336,7 @@ export default function Project() {
     <div className="page">
       {p ? (
         <>
+          {registeredTx && !p.claimed && <Registered tx={registeredTx} />}
           <Header project={p} />
           <SyncBar slug={slug} project={p} />
           <KpiRow st={p.stats} priceSource={project.data?.meta.price_source ?? null} />

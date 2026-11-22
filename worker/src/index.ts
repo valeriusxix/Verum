@@ -1,16 +1,17 @@
 /**
- * Worker daemon (§3): sync every 2 min; prices + metrics rollup every 10 min.
- * Day 9: attester cron + registry listener.
+ * Worker daemon (§3): sync every 2 min; prices + metrics rollup every 10 min; registry listener
+ * every 30 s (so a new registration starts backfilling within seconds). Day 9: attester cron.
  *
  *   pnpm --filter @verum/worker start          # run forever
  *   pnpm --filter @verum/worker start --once   # sync (incl. backfills), prices, rollup; then exit
  */
-import { NETWORKS, ROLLUP_INTERVAL_MS, SYNC_INTERVAL_MS } from '@verum/shared';
+import { NETWORKS, REGISTRY_POLL_MS, ROLLUP_INTERVAL_MS, SYNC_INTERVAL_MS } from '@verum/shared';
 import { createContext } from './context';
 import { migrate } from './db/migrate';
 import { logger } from './log';
 import { syncPrices } from './prices';
 import { syncPulse } from './pulse';
+import { releaseForeignClaims, syncRegistry } from './registry/listener';
 import { rollupAll } from './rollup';
 import { Scheduler } from './scheduler';
 
@@ -18,12 +19,36 @@ const log = logger('worker');
 const once = process.argv.includes('--once');
 
 const main = async () => {
-  const { env, sql, api, rpc, deps } = createContext();
+  const { env, sql, api, rpc, deps, registryDeps } = createContext();
   const { chain, explorer } = NETWORKS[env.VERUM_NETWORK];
-  log.info('starting', { chain: chain.id, explorer: explorer.url, once });
+  log.info('starting', {
+    chain: chain.id,
+    explorer: explorer.url,
+    registry: registryDeps ? `${registryDeps.registry.network}:${registryDeps.registry.address}` : 'none',
+    once,
+  });
 
   await migrate(sql);
   const scheduler = new Scheduler(deps);
+
+  let listening = false;
+  const listen = async () => {
+    if (!registryDeps || listening) return;
+    listening = true;
+    try {
+      const r = await syncRegistry(registryDeps);
+      if (r.events) log.info('registry pass', { events: r.events, new_contracts: r.newContracts, head: r.head });
+      // New registrations jump the queue (§5.1.4): start their backfill now, not at the next tick.
+      if (r.newContracts > 0) void scheduler.tick();
+    } catch (err) {
+      log.error('registry pass failed', { error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      listening = false;
+    }
+  };
+  if (registryDeps) await releaseForeignClaims(registryDeps);
+  else log.warn('no registry for this network: registrations are not read');
+  await listen();
 
   let rolling = false;
   const rollup = async () => {
@@ -52,11 +77,13 @@ const main = async () => {
   void rollup();
   const syncTimer = setInterval(() => void scheduler.tick(), SYNC_INTERVAL_MS);
   const rollupTimer = setInterval(() => void rollup(), ROLLUP_INTERVAL_MS);
+  const registryTimer = setInterval(() => void listen(), REGISTRY_POLL_MS);
 
   const shutdown = async (signal: string) => {
     log.info('shutting down', { signal });
     clearInterval(syncTimer);
     clearInterval(rollupTimer);
+    clearInterval(registryTimer);
     await scheduler.drain();
     while (rolling) await new Promise((r) => setTimeout(r, 250));
     await sql.end({ timeout: 5 });

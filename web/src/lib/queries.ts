@@ -17,8 +17,13 @@ export const queryClient = new QueryClient({
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: ({ signal }) => api.allProjects(signal) });
 
-export const useProject = (slug: string) =>
-  useQuery({ queryKey: ['project', slug], queryFn: ({ signal }) => api.project(slug, signal) });
+/** `awaitingClaim`: just registered; poll every 5 s until the registry listener has the claim. */
+export const useProject = (slug: string, awaitingClaim = false) =>
+  useQuery({
+    queryKey: ['project', slug],
+    queryFn: ({ signal }) => api.project(slug, signal),
+    refetchInterval: (q) => (awaitingClaim && !q.state.data?.data.claimed ? 5_000 : false),
+  });
 
 export const useMetrics = (slug: string, range: MetricRange, enabled = true) =>
   useQuery({

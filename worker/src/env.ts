@@ -9,6 +9,17 @@ const envSchema = z.object({
     .optional()
     .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined)),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+  /**
+   * Network of the VerumRegistry the listener reads. Defaults to VERUM_NETWORK. Until the Day 9
+   * mainnet deploy it's `testnet` while VERUM_NETWORK (the data) stays `mainnet` (owner, 21 Nov).
+   */
+  REGISTRY_NETWORK: z.enum(['mainnet', 'testnet']).optional(),
+  /** Overrides the recorded deployment (packages/shared/deployments.ts). */
+  REGISTRY_ADDRESS: z
+    .string()
+    .optional()
+    .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined))
+    .refine((s) => s === undefined || /^0x[0-9a-fA-F]{40}$/.test(s), 'REGISTRY_ADDRESS must be a 0x address'),
 });
 
 export type Env = z.infer<typeof envSchema>;

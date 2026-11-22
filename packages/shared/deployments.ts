@@ -25,3 +25,20 @@ export const REGISTRY_DEPLOYMENTS: Readonly<Partial<Record<QieNetwork, RegistryD
   },
   // mainnet: Day 9 (24 Nov).
 };
+
+/**
+ * The registry for a network: an explicit override (env `REGISTRY_ADDRESS`) wins, else the
+ * recorded deployment. Until the Day 9 mainnet deploy, registrations run on the testnet registry
+ * while Verum indexes mainnet contracts (`REGISTRY_NETWORK=testnet`, owner decision 21 Nov).
+ */
+export const resolveRegistry = (
+  network: QieNetwork,
+  override?: string | null,
+): { network: QieNetwork; address: Address; deployBlock: number } | null => {
+  const dep = REGISTRY_DEPLOYMENTS[network];
+  if (override && /^0x[0-9a-fA-F]{40}$/.test(override)) {
+    const same = dep && dep.address.toLowerCase() === override.toLowerCase();
+    return { network, address: override.toLowerCase() as Address, deployBlock: same ? dep.deployBlock : 0 };
+  }
+  return dep ? { network, address: dep.address.toLowerCase() as Address, deployBlock: dep.deployBlock } : null;
+};

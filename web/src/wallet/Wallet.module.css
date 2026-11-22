@@ -1,0 +1,42 @@
+.connect {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.connectors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.primaryWallet {
+  border-color: rgba(79, 214, 176, 0.45);
+}
+.tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--verdigris);
+}
+.connected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.label {
+  font-size: var(--t-12);
+  color: var(--ash);
+  margin-bottom: 2px;
+}
+.inline {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.hint {
+  font-size: var(--t-12);
+  max-width: 44ch;
+}

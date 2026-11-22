@@ -501,12 +501,28 @@ Client-side: explorer calls straight from the browser, last 10k txs, raw metrics
 Static page listing endpoints, metric definitions, the Verum score formula and the badge URL format.
 
 **As built (Day 6, 21 Nov):**
-- **Pages:** Landing, Explore, Project dashboard, Peek and API docs are built. `/register` and `/claim/:slug` are placeholders until Day 7. The API docs page renders every definition from `packages/shared`, so it can't drift.
+- **Pages:** Landing, Explore, Project dashboard, Peek and API docs are built. `/register` and `/claim/:slug` followed on Day 7 (below). The API docs page renders every definition from `packages/shared`, so it can't drift.
 - **Bundle:** each app route is a lazy chunk. Initial JS on `/` is ~89 KB gzip (budget 180).
 - **Fonts:** woff2 files are copied from `@fontsource` into `web/public/fonts` at dev/build time (`web/vite.config.ts`, gitignored), so Geist 400/500 can be preloaded by URL.
 - **Deferred:**
-  - **Watch button:** an on-chain tx, so it arrives with wagmi on Day 7.
+  - **Watch button:** an on-chain tx, so it arrived with wagmi on Day 7.
   - **Landing "Sealed on-chain":** shows an honest empty state. A cross-project "latest Seals" read has no §8 endpoint yet; decide it with the attester on Day 9.
+**As built (Day 7, 21 Nov): register, claim, ownership.** Owner decisions, 21 Nov:
+- **Registry network:** until the Day 9 mainnet deploy, registrations go to the **testnet** registry while Verum measures **mainnet** contracts. `REGISTRY_NETWORK` (worker, api) and `VITE_REGISTRY_NETWORK` (web) default to `VERUM_NETWORK`; `.env.example` sets testnet. `projects.registry_network` records where a claim lives. On startup the worker unclaims projects claimed on another network, so on Day 9 testnet claims become unclaimed pages until re-registered.
+- **Milestone targets on-chain:** counts as integers, USD in whole dollars, D7 retention in basis points (20% = 2000). `milestones.target` keeps display units. Helpers live in `packages/shared/onboarding.ts`.
+- **metadataURI:** the §6 JSON (name, track, repo, site, logo, team_wallets) inline as `data:application/json;base64,…`, ≤ 4 KB, fixed key order. Undecodable metadata still registers, with the slug as the name.
+- **Ownership proofs:** `GET /v1/projects/:slug/ownership-message?contract=` returns the exact EIP-191 text. It binds the contract, the on-chain project id, the current owner, the registry and the chain id. `POST /v1/ownership-proofs {slug, contract, signature}` is the API's only write route:
+  - It checks the signature against the explorer creator (EOA only; factory-made contracts have no creator to sign).
+  - It stores the proof in `ownership_proofs` (RLS on). It is never cached and is limited to 10 per IP per minute.
+  - A proof counts only while its owner is still the project owner.
+- **Conflicts:** unclaimed (pre-indexed) pages always yield their slug and contracts to a registrant. Between claimed projects, a contract moves only if the newcomer's owner created it or holds a creator proof. Otherwise it stays, and the newcomer's dashboard lists it under "Listed on-chain, not counted here" (`pending_claims`). A claimed project tracks exactly the contracts it listed on-chain.
+- **Listener:** `worker/src/registry/`. It polls every 30 s with `eth_getLogs` in 10k-block ranges from a cursor (`registry_cursor`), re-reading the last 12 blocks, and every handler is idempotent. A new contract is checked on the mainnet explorer (`is_contract`, creator). New registrations trigger a sync tick right away. Team wallets from metadata feed the `team` flag. A change of owner, team wallets or contracts re-runs the rollup (`project_stats.inputs_key`).
+- **Testnet RPC (21 Nov):** `rpc1testnet` was unreachable from here while the chain kept producing blocks. A read-only fallback, `https://testnet.qie.digital/api/eth-rpc` (Blockscout), now backs listener reads and receipts; it is never offered to wallets. Blockscout rejects `"topics": []` and can't proxy `eth_call` while the node is down, so the listener sends a raw `eth_getLogs`. The web's on-chain slug check is skipped when it can't be read (the tx is then simulated or rejected).
+- **Web:**
+  - wagmi loads only on `/register`, `/claim`, the Watch button and "Sign as creator". The initial JS stays ~94 KB gzip.
+  - QIE Wallet is found by EIP-6963 `me.qiewallet`, else `window.qie`, and is shown first and labelled. A plain `window.ethereum` appears as "Browser wallet" only when nothing announces itself. Nothing is identified by `isMetaMask`.
+  - The chain switch goes to the raw provider, so 4902 shows the testnet-toggle hint.
+  - Registration is one `registerFull` tx, simulated first to surface custom errors. It then redirects to `/p/:slug`, which polls until the listener records the claim; then the backfill bar takes over.
 - **Seals table:** a Seal's Verum/Recorded wallets and txs are read from that day's `daily_metrics` row (`period_end` = day). The Day 9 attester must keep that rule.
 - **Recompute:** hashes the payload in-browser with the shared `canonicalJson`. It checks the result against the stored hash and against the `Snapshot` event in the Seal tx's receipt, read over RPC (CORS is open on rpc1–5, checked 21 Nov).
 - **Peek:**

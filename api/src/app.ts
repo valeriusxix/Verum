@@ -2,6 +2,9 @@
  * Public API (§8). JSON, CORS open, `{data, meta:{generated_at, price_source}}`, params validated
  * with the shared zod schemas, responses cached (60 s; badge 10 min; sync 5 s so a backfill
  * progress bar stays live). Reads only from Postgres via `Repo`.
+ *
+ * One write route (Day 7, owner decision 21 Nov): POST /v1/ownership-proofs stores a contract
+ * creator's EIP-191 signature (§6) after checking it. Never cached, rate-limited per IP.
  */
 import {
   API_CACHE_SECONDS,
@@ -9,6 +12,13 @@ import {
   badgeQuerySchema,
   contractParamSchema,
   flagsQuerySchema,
+  ownershipProofInputSchema,
+  ownershipProofMessage,
+  QIE_MAINNET_ID,
+  QIE_TESTNET_ID,
+  type OwnershipMessageDto,
+  type OwnershipProofDto,
+  type QieNetwork,
   metricsQuerySchema,
   projectsListQuerySchema,
   slugSchema,
@@ -17,17 +27,20 @@ import {
   type PriceSource,
 } from '@verum/shared';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
-import type { z } from 'zod';
+import { verifyMessage, type Hex } from 'viem';
+import { z } from 'zod';
 import { badgeContent, renderBadge } from './badge';
 import { TtlCache } from './cache';
-import type { Repo } from './repo';
+import { RateLimiter } from './ratelimit';
+import { ownershipOf, type Repo } from './repo';
 
 const SYNC_CACHE_SECONDS = 5;
 
 class HttpError extends Error {
   constructor(
-    readonly status: 400 | 404,
+    readonly status: 400 | 403 | 404 | 429,
     readonly code: ApiError['error']['code'],
     message: string,
     readonly issues?: unknown,
@@ -61,7 +74,13 @@ export interface AppOptions {
   now?: () => number;
   cache?: TtlCache;
   log?: (msg: string) => void;
+  /** Registry that ownership proofs bind to; null = proofs disabled (no registry deployed). */
+  registry?: { network: QieNetwork; address: string } | null;
+  /** Ownership-proof submissions allowed per IP per minute. */
+  proofRateLimit?: number;
 }
+
+const ownershipMessageQuerySchema = z.object({ contract: contractParamSchema.shape.address });
 
 export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   const now = opts.now ?? Date.now;
@@ -70,6 +89,8 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const ok = <T,>(c: Context, data: T, priceSource: PriceSource | null = null) =>
     c.json({ data, meta: { generated_at: new Date(now()).toISOString(), price_source: priceSource } });
+  const registry = opts.registry ?? null;
+  const proofLimiter = new RateLimiter(opts.proofRateLimit ?? 10, 60_000, now);
   const projectIdOr404 = async (slug: string) => {
     const id = await repo.projectId(slug);
     if (id === null) throw new HttpError(404, 'not_found', `project "${slug}" not found`);
@@ -77,7 +98,13 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   };
 
   const app = new Hono();
-  app.use('*', cors({ origin: '*', allowMethods: ['GET', 'OPTIONS'] }));
+  app.use('*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'OPTIONS'], allowHeaders: ['content-type'] }));
+
+  // Writes are never cached.
+  app.use('*', async (c, next) => {
+    await next();
+    if (c.req.method !== 'GET' && c.req.method !== 'OPTIONS') c.res.headers.set('cache-control', 'no-store');
+  });
 
   // Cache successful GETs by full URL; every response says how long it may be cached.
   app.use('*', async (c, next) => {
@@ -123,6 +150,8 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
         'GET /v1/projects/:slug/snapshots/:date',
         'GET /v1/projects/:slug/sync',
         'GET /v1/contracts/:address',
+        'GET /v1/projects/:slug/ownership-message?contract=',
+        'POST /v1/ownership-proofs {slug, contract, signature}',
         'GET /v1/chain/pulse',
         'GET /badge/:slug.svg?metric=organic_wau|organic_mau|verum_score|cumulative_wallets|tx_count_30d|usd_volume_30d|d7_retention',
       ],
@@ -188,6 +217,79 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   app.get('/v1/contracts/:address', async (c) => {
     const { address } = parse(contractParamSchema, { address: c.req.param('address') });
     return ok(c, { address, project: await repo.contractProject(address) });
+  });
+
+  /**
+   * The exact message a contract's creator signs to prove a claimed project owns it (§6). Bound
+   * to the on-chain project id, its current owner and the registry, so it can't be replayed.
+   */
+  const proofContext = async (slug: string, contract: string) => {
+    if (!registry) throw new HttpError(404, 'not_found', 'no registry configured; ownership proofs are disabled');
+    const t = await repo.proofTarget(slug, contract);
+    if (!t) throw new HttpError(404, 'not_found', `project "${slug}" not found`);
+    if (!t.claimed || !t.owner || t.onchainId === null) {
+      throw new HttpError(400, 'bad_request', `project "${slug}" is not claimed on the ${registry.network} registry`);
+    }
+    if (!t.listed) throw new HttpError(400, 'bad_request', `project "${slug}" has not registered ${contract} on-chain`);
+    if (!t.creator) {
+      throw new HttpError(400, 'bad_request', `creator of ${contract} is unknown (not tracked yet, or deployed by a factory)`);
+    }
+    const dto: OwnershipMessageDto = {
+      message: ownershipProofMessage({
+        chainId: registry.network === 'mainnet' ? QIE_MAINNET_ID : QIE_TESTNET_ID,
+        registry: registry.address,
+        projectId: t.onchainId,
+        slug,
+        contract,
+        owner: t.owner,
+      }),
+      contract,
+      creator: t.creator,
+      owner: t.owner,
+      chain_id: registry.network === 'mainnet' ? QIE_MAINNET_ID : QIE_TESTNET_ID,
+      registry: registry.address,
+    };
+    return { target: t, dto };
+  };
+
+  app.get('/v1/projects/:slug/ownership-message', async (c) => {
+    const slug = parse(slugSchema, c.req.param('slug'));
+    const { contract } = parse(ownershipMessageQuerySchema, c.req.query());
+    return ok(c, (await proofContext(slug, contract)).dto);
+  });
+
+  app.post('/v1/ownership-proofs', bodyLimit({ maxSize: 4096, onError: () => { throw new HttpError(400, 'bad_request', 'body too large'); } }), async (c) => {
+    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('x-real-ip') || 'local';
+    if (!proofLimiter.take(ip)) throw new HttpError(429, 'rate_limited', 'too many ownership proofs; try again in a minute');
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      throw new HttpError(400, 'bad_request', 'expected a JSON body');
+    }
+    const input = parse(ownershipProofInputSchema, body);
+    const { target, dto } = await proofContext(input.slug, input.contract);
+    // EOA signatures only: a contract's creator (Blockscout creator_address_hash) is the wallet that
+    // sent the deploy tx. Factory-made contracts have no creator to sign and are rejected above.
+    const valid = await verifyMessage({ address: dto.creator as Hex, message: dto.message, signature: input.signature as Hex }).catch(() => false);
+    if (!valid) throw new HttpError(403, 'forbidden', `signature is not from ${dto.creator}, the creator of ${dto.contract}`);
+    await repo.saveProof({
+      projectId: target.projectId,
+      contract: dto.contract,
+      creator: dto.creator,
+      owner: dto.owner,
+      message: dto.message,
+      signature: input.signature.toLowerCase(),
+    });
+    log(`[api] ownership proof stored: ${input.slug} ${dto.contract}`);
+    const out: OwnershipProofDto = {
+      slug: input.slug,
+      contract: dto.contract,
+      creator: dto.creator,
+      owner: dto.owner,
+      ownership: ownershipOf(dto.creator, dto.owner, true, true),
+    };
+    return ok(c, out);
   });
 
   app.get('/v1/chain/pulse', async (c) => {
