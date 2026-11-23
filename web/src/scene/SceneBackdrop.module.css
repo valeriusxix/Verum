@@ -1,0 +1,59 @@
+/* Behind everything, never interactive. The canvas cross-fades over the static contour. */
+.backdrop {
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+}
+.landing {
+  position: fixed;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.95) 45%, rgb(0 0 0 / 0.35) 100%);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.95) 45%, rgb(0 0 0 / 0.35) 100%);
+  will-change: transform;
+}
+.project {
+  position: absolute;
+  top: var(--header-h);
+  left: 0;
+  right: 0;
+  height: 440px;
+  -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.7) 30%, transparent 100%);
+  mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.7) 30%, transparent 100%);
+}
+.fallback,
+.host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fallback {
+  object-fit: cover;
+  object-position: 50% 70%;
+  opacity: 0.9;
+  transition: opacity 600ms var(--ease);
+}
+.host {
+  opacity: 0;
+  transition: opacity 600ms var(--ease);
+}
+.host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hidden {
+  opacity: 0;
+}
+.shown {
+  opacity: 1;
+}
+.project .fallback {
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fallback,
+  .host {
+    transition: none;
+  }
+}

@@ -523,6 +523,29 @@ Static page listing endpoints, metric definitions, the Verum score formula and t
   - QIE Wallet is found by EIP-6963 `me.qiewallet`, else `window.qie`, and is shown first and labelled. A plain `window.ethereum` appears as "Browser wallet" only when nothing announces itself. Nothing is identified by `isMetaMask`.
   - The chain switch goes to the raw provider, so 4902 shows the testnet-toggle hint.
   - Registration is one `registerFull` tx, simulated first to surface custom errors. It then redirects to `/p/:slug`, which polls until the listener records the claim; then the backfill bar takes over.
+**As built (Day 8, 22 Nov): scene, motion, performance.** Owner decisions, 22 Nov:
+- **Terrain data:** a worker job (`worker/src/activity.ts`, table `chain_daily`) counts known system txs (§4.5) per UTC day from the explorer `txlist`, in ~1-day block windows (one 90-day request times out). Totals come from the explorer's daily tx chart. `GET /v1/chain/activity` serves `total_txs`, `system_txs` and `real_txs` per day, plus the system addresses and the bot-flagged wallets the particles need.
+  - **Data limit (22 Nov):** the explorer chart returns only the last 31 days (date params are ignored). No other endpoint was found. The job keeps every day it sees, so the terrain grows from 31 toward 90 days; it draws whatever is there.
+- **Scene on the project page:** behind the header, slow drift only (no scroll scrub), with the Line at the project's Verum score / 100.
+- **Scene:** `web/src/scene/`. Vanilla three.js r187 in one lazy chunk, ~134 KB gzip (budget 220).
+  - It loads after `load` + a frame + `requestIdleCallback` (or 1.5 s). The WebGL2 probe runs then too: creating a GL context before first paint held FCP back.
+  - It pauses when hidden or offscreen and is disposed on route change. If the first 60 frames average > 22 ms, it drops to 400 particles and half the terrain segments.
+  - Particles come from the explorer's `main-page/transactions` every 10 s, one per new tx. A tx involving a system address, or sent by a bot-flagged wallet, burns at the Sieve.
+  - The Live Seal pulse comes with the Day 9 attester, when Seals exist.
+- **Fallback:** `scene-fallback.svg` is generated at build time from `/v1/chain/activity`, else from the committed `web/scene-seed.json`, using the same height function (`terrain.ts`). Heights are proportional to the real tx count, not min–max.
+  - Reduced motion gets this SVG. §7.4 lists reduced motion as a fallback trigger; §7.5 asks for "one static frame". The SVG is that frame without downloading three.js.
+- **Motion:** `web/src/motion/`, lazy, never loaded under reduced motion (~45 KB gzip).
+  - Lenis: lerp 0.1 via `gsap.ticker`, synced with ScrollTrigger. On the project page it runs alone, without GSAP.
+  - Reveals as §7.5, only for elements below the fold when motion starts. Sections 1 and 2 scrub camera keyframes 2 and 3.
+  - Parallax: terrain and grid capped at 40 px; panels float ±3 px.
+  - Landing big numbers count up once over 0.8 s and cross-fade on refresh.
+- **Fixes found on the way:**
+  - The page colour moved from `body` to `html`. With both set, the body background painted over every `z-index: -1` layer, which had hidden the Day 6 dot lattice too.
+  - The omnibox focus ring is now neutral, so gold stays at ≤ 2 places per screen (CTA + Line).
+- **Performance (22 Nov, headless Edge on the dev machine, no CPU/network throttling):**
+  - Landing FCP/LCP 290–470 ms with the WebGL canvas live; no long task > 200 ms (max 61 ms).
+  - Initial JS ~95 KB gzip.
+  - A throttled mid-range-Android/4G measurement (e.g. Lighthouse mobile) is still to do.
 - **Seals table:** a Seal's Verum/Recorded wallets and txs are read from that day's `daily_metrics` row (`period_end` = day). The Day 9 attester must keep that rule.
 - **Recompute:** hashes the payload in-browser with the shared `canonicalJson`. It checks the result against the stored hash and against the `Snapshot` event in the Seal tx's receipt, read over RPC (CORS is open on rpc1–5, checked 21 Nov).
 - **Peek:**

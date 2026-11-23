@@ -25,8 +25,12 @@ const envSchema = z.object({
 export type Env = z.infer<typeof envSchema>;
 
 /** Parses process.env once; exits with a readable message instead of a stack trace. */
+/** Stray spaces in .env ("testnet ") would fail the enum checks; values are trimmed first. */
+const trimAll = (src: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(src).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+
 export const loadEnv = (source: NodeJS.ProcessEnv = process.env): Env => {
-  const parsed = envSchema.safeParse(source);
+  const parsed = envSchema.safeParse(trimAll(source));
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     console.error(`[worker] invalid environment (see .env.example):\n${issues}`);

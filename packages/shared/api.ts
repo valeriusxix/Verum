@@ -201,6 +201,18 @@ export interface SyncDto {
   progress: number;
 }
 
+/**
+ * GET /v1/chain/activity (owner decision 22 Nov): last 90 complete UTC days, oldest first, for the
+ * landing scene's terrain (§7.4), plus the addresses its particles mark as noise.
+ */
+export interface ChainActivityDto {
+  days: { day: string; total_txs: number; system_txs: number; real_txs: number }[];
+  /** Known system addresses (§4.5), lowercase. */
+  system_addresses: string[];
+  /** Wallets flagged `bot` in any tracked project, lowercase (capped at 5,000). */
+  bot_wallets: string[];
+}
+
 export interface ChainPulseDto {
   as_of: string;
   day: string;

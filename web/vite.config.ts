@@ -1,8 +1,9 @@
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { renderFallbackSvg } from './src/scene/fallbackSvg';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -29,8 +30,44 @@ const selfHostedFonts = (): Plugin => ({
   },
 });
 
-export default defineConfig({
-  plugins: [selfHostedFonts(), react()],
+interface SeedDay {
+  total_txs: number;
+  real_txs: number;
+}
+
+/**
+ * Static scene fallback (§7.4): public/scene-fallback.svg, drawn from GET /v1/chain/activity at
+ * build time, else from the committed scene-seed.json. Gitignored like the fonts.
+ */
+const sceneFallback = (apiUrl: string): Plugin => ({
+  name: 'verum-scene-fallback',
+  async buildStart() {
+    let days: SeedDay[] = [];
+    let source = 'seed';
+    try {
+      const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/v1/chain/activity`, { signal: AbortSignal.timeout(4000) });
+      if (res.ok) {
+        const j = (await res.json()) as { data?: { days?: SeedDay[] } };
+        if (j.data?.days?.length) {
+          days = j.data.days;
+          source = 'api';
+        }
+      }
+    } catch {
+      /* API not running during the build: use the seed */
+    }
+    const seedPath = resolve(here, 'scene-seed.json');
+    if (source === 'seed' && existsSync(seedPath)) days = (JSON.parse(readFileSync(seedPath, 'utf8')) as { days: SeedDay[] }).days;
+    const total = days.reduce((a, d) => a + d.total_txs, 0);
+    const share = total > 0 ? days.reduce((a, d) => a + d.real_txs, 0) / total : null;
+    mkdirSync(resolve(here, 'public'), { recursive: true });
+    writeFileSync(resolve(here, 'public/scene-fallback.svg'), renderFallbackSvg(days.map((d) => d.real_txs), share));
+    this.info(`scene fallback from ${source} (${days.length} days)`);
+  },
+});
+
+export default defineConfig(({ mode }) => ({
+  plugins: [selfHostedFonts(), sceneFallback(loadEnv(mode, resolve(here, '..'), 'VITE_').VITE_API_URL || 'http://localhost:8787'), react()],
   envDir: '..',
   build: { target: 'es2022' },
-});
+}));

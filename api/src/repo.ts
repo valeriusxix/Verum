@@ -27,6 +27,8 @@ import {
   type WalletFlag,
   type PriceSource,
   type PendingClaimDto,
+  type ChainActivityDto,
+  KNOWN_SYSTEM_ADDRESSES,
   type QieNetwork,
 } from '@verum/shared';
 import type { Sql } from './db';
@@ -56,6 +58,7 @@ export interface Repo {
   snapshot(projectId: number, date: string): Promise<SnapshotDto | null>;
   sync(projectId: number): Promise<SyncDto>;
   pulse(): Promise<ChainPulseDto | null>;
+  activity(): Promise<ChainActivityDto>;
   /** What an ownership proof for (slug, contract) must bind to; null when the project is unknown. */
   proofTarget(slug: string, contract: string): Promise<ProofTarget | null>;
   saveProof(p: ProofRow): Promise<void>;
@@ -320,6 +323,21 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
         select coalesce(sp.status, 'queued') as status, coalesce(sp.progress, 0) as progress, c.last_synced_block::text
         from contracts c left join sync_progress sp on sp.contract = c.address where c.project_id = ${projectId}`;
       return combineSync(rows.map((r) => ({ status: r.status, progress: Number(r.progress), last_synced_block: num(r.last_synced_block) })));
+    },
+
+    async activity() {
+      const days = await sql`select day::text, total_txs, system_txs from chain_daily order by day`;
+      const bots = await sql`select distinct address from wallet_flags where flag = 'bot' order by address limit 5000`;
+      return {
+        days: days.map((d) => ({
+          day: d.day,
+          total_txs: d.total_txs,
+          system_txs: d.system_txs,
+          real_txs: Math.max(0, d.total_txs - d.system_txs),
+        })),
+        system_addresses: KNOWN_SYSTEM_ADDRESSES.map((a) => a.toLowerCase()),
+        bot_wallets: bots.map((b) => b.address as string),
+      };
     },
 
     async pulse() {

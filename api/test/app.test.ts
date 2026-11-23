@@ -73,6 +73,10 @@ const fakeRepo: Repo = {
     return { as_of: '2026-11-20T11:50:00.000Z', day: '2026-11-20', txs_today: 1640, system_txs_today: 550, real_share: 0.665,
       qie_usd: '0.1644', price_source: 'explorer', oracle_health: [], projects_tracked: 3, contracts_tracked: 5 };
   },
+  async activity() {
+    return { days: [{ day: '2026-11-19', total_txs: 1772, system_txs: 560, real_txs: 1212 }],
+      system_addresses: ['0x725ccc2c1c86c9bc31a90020128d99ff8d351aa0'], bot_wallets: [] };
+  },
   async proofTarget(slug, contract) {
     if (slug === 'mine') {
       return { projectId: 7, onchainId: 3, owner: OWNER, claimed: true, listed: contract === CONTRACT,
@@ -294,4 +298,11 @@ test('ownership proof: creator signature stored; wrong signer -> 403; never cach
 test('ownership: a creator proof for the current owner also verifies', () => {
   assert.equal(ownershipOf('0xb', '0xa', true, true), 'owner_verified');
   assert.equal(ownershipOf('0xb', '0xa', false, true), 'unclaimed');
+});
+
+test('chain activity: real = total - system, served with the noise addresses', async () => {
+  const { res, json } = await get(app(), '/v1/chain/activity');
+  assert.equal(res.status, 200);
+  assert.deepEqual(json.data.days[0], { day: '2026-11-19', total_txs: 1772, system_txs: 560, real_txs: 1212 });
+  assert.deepEqual(json.data.system_addresses, ['0x725ccc2c1c86c9bc31a90020128d99ff8d351aa0']);
 });

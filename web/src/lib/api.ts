@@ -4,6 +4,7 @@
  */
 import type {
   ApiEnvelope,
+  ChainActivityDto,
   ChainPulseDto,
   CohortDto,
   ContractLookupDto,
@@ -90,6 +91,7 @@ export const api = {
     get<SnapshotDto>(`/v1/projects/${enc(slug)}/snapshots/${enc(date)}`, signal),
   sync: (slug: string, signal?: AbortSignal) => get<SyncDto>(`/v1/projects/${enc(slug)}/sync`, signal),
   pulse: (signal?: AbortSignal) => get<ChainPulseDto>('/v1/chain/pulse', signal),
+  activity: (signal?: AbortSignal) => get<ChainActivityDto>('/v1/chain/activity', signal),
   contract: (address: string, signal?: AbortSignal) => get<ContractLookupDto>(`/v1/contracts/${enc(address)}`, signal),
   ownershipMessage: (slug: string, contract: string, signal?: AbortSignal) =>
     get<OwnershipMessageDto>(`/v1/projects/${enc(slug)}/ownership-message?contract=${enc(contract)}`, signal),

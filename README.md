@@ -10,8 +10,8 @@ contract on QIE mainnet.
 
 > QIE Blockchain Hackathon 3.0 (Mainnet Edition) · Track 5: Developer Infrastructure & Tooling
 
-**Status:** Day 7. Indexer, metrics, public API and the web app (landing, leaderboard, dashboard, peek, API docs,
-register/claim) run against QIE mainnet data. Until the Day 9 mainnet deploy, registrations go to the verified
+**Status:** Day 8. Indexer, metrics, public API and the web app (landing with the live WebGL scene, leaderboard,
+dashboard, peek, API docs, register/claim) run against QIE mainnet data. Until the Day 9 mainnet deploy, registrations go to the verified
 `VerumRegistry` on QIE testnet, while every number is measured on mainnet.
 
 | Network | VerumRegistry |
@@ -176,6 +176,7 @@ JSON, CORS open, read-only, every response `{data, meta:{generated_at, price_sou
 | `GET /v1/projects/:slug/ownership-message?contract=` | The exact EIP-191 text a contract's creator signs to prove it belongs to the project |
 | `POST /v1/ownership-proofs` | `{slug, contract, signature}`: the one write route. Verified against the creator, never cached, rate-limited |
 | `GET /v1/chain/pulse` | Today's chain txs, real-activity share, QIE price, oracle health |
+| `GET /v1/chain/activity` | Last 90 days of chain txs: total, known system (oracle bot), real; plus bot-flagged wallets |
 
 GETs are cached 60 s (`/sync` 5 s). Run locally: `pnpm dev:api` (port 8787).
 
@@ -198,7 +199,13 @@ pnpm dev:api    # http://localhost:8787
 pnpm dev:web    # http://localhost:5173 (reads VITE_API_URL from .env)
 ```
 
-Each route is its own lazy chunk; wagmi loads only for register/claim, Watch and creator signatures. The initial JS on `/` is ~94 KB gzip.
+Each route is its own lazy chunk; wagmi loads only for register/claim, Watch and creator signatures. The initial JS on `/` is ~95 KB gzip.
+
+The landing page and the dashboard header sit on a live three.js scene (lazy, ~134 KB gzip, loaded after idle). New chain txs
+rain onto a lattice: system and bot txs burn off in cinnabar, the rest settle in verdigris onto a terrain shaped by daily
+real chain activity (oracle bot subtracted, `/v1/chain/activity`). Without WebGL2, on low-power devices or under reduced
+motion, a static SVG of the same terrain (generated at build time) is shown instead. GSAP + Lenis motion is landing-only
+and lazy.
 
 ### README badge
 

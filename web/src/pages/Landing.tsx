@@ -1,17 +1,21 @@
 /**
  * `/` Landing (§7.6): hero + 3 short sections + footer. The hero is interactive at once: no
- * preloader, no intro animation, nothing starts hidden (§7.1). WebGL, GSAP and Lenis come on Day 8
- * as enhancements on top of this page.
+ * preloader, no intro animation, nothing starts hidden (§7.1). The WebGL scene (§7.4) and the
+ * GSAP/Lenis motion (§7.5) are lazy enhancements loaded after idle; under reduced motion neither loads.
  */
 import { LABELS, WALLET_FLAGS, WALLET_FLAG_RULES, type FlagDto, type WalletFlag } from '@verum/shared';
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Address, Empty, ErrorNote, Rule, Skeleton } from '../components/bits';
+import { CountUp } from '../components/CountUp';
 import { Omnibox } from '../components/Omnibox';
 import { badgeMarkdown } from '../lib/env';
 import { ageOf, fmtAge, fmtDecimal, fmtInt, fmtPct } from '../lib/format';
 import { useCopy, useDocumentTitle } from '../lib/hooks';
+import { whenIdle } from '../lib/idle';
 import { useFlags, usePulse, useProject, useProjects } from '../lib/queries';
+import { SceneBackdrop } from '../scene/SceneBackdrop';
+import { prefersReducedMotion } from '../scene/quality';
 import s from './Landing.module.css';
 
 const LiveStrip = () => {
@@ -82,19 +86,19 @@ const RecordedVsVerum = () => {
   const loading = projects.isPending || (example && project.isPending);
 
   return (
-    <section className={s.section} aria-labelledby="sec-1">
+    <section className={s.section} aria-labelledby="sec-1" data-reveal-group data-scene-key>
       <Rule id="sec-1">
         {LABELS.raw} · {LABELS.organic}
       </Rule>
       <div className={s.sectionGrid}>
-        <div className={s.copy}>
+        <div className={s.copy} data-reveal>
           <h2 className={`${s.h2} display`}>Both numbers, always.</h2>
           <p className="muted">
             Recorded counts every wallet that touched a contract. Verum removes the team’s own wallets, bots and sybil
             bursts. Every flagged wallet keeps its reason. Raw is never hidden.
           </p>
         </div>
-        <div className={`${s.example} panel`}>
+        <div className={`${s.example} panel`} data-reveal data-float>
           {projects.isError ? (
             <ErrorNote error={projects.error} what="projects" />
           ) : !loading && !example ? (
@@ -113,11 +117,11 @@ const RecordedVsVerum = () => {
               </div>
               <div className={s.pair}>
                 <div>
-                  <div className={`${s.big} display num verum`}>{st ? fmtInt(st.cumulative_organic) : <Skeleton w={90} h={56} />}</div>
+                  <div className={`${s.big} display num verum`}>{st ? <CountUp value={st.cumulative_organic} format={fmtInt} /> : <Skeleton w={90} h={56} />}</div>
                   <div className={s.bigLabel}>{LABELS.organic}</div>
                 </div>
                 <div>
-                  <div className={`${s.big} display num recorded`}>{st ? fmtInt(st.cumulative_wallets) : <Skeleton w={90} h={56} />}</div>
+                  <div className={`${s.big} display num recorded`}>{st ? <CountUp value={st.cumulative_wallets} format={fmtInt} /> : <Skeleton w={90} h={56} />}</div>
                   <div className={s.bigLabel}>{LABELS.raw}</div>
                 </div>
               </div>
@@ -148,7 +152,7 @@ const OracleHealth = () => {
   const pulse = usePulse();
   const p = pulse.data?.data;
   return (
-    <div className={`${s.oracles} panel`}>
+    <div className={`${s.oracles} panel`} data-reveal data-float>
       <div className={s.oraclesHead}>
         <h3>QIE Oracles</h3>
         <span className="muted mono">{p ? `QIE ${fmtDecimal(p.qie_usd, 4)} USD · price via ${p.price_source === 'oracle' ? 'QIE Oracle' : 'explorer'}` : ''}</span>
@@ -194,10 +198,10 @@ const OracleHealth = () => {
 };
 
 const Sealed = () => (
-  <section className={s.section} aria-labelledby="sec-2">
+  <section className={s.section} aria-labelledby="sec-2" data-reveal-group data-scene-key>
     <Rule id="sec-2">Sealed</Rule>
     <div className={s.sectionGrid}>
-      <div className={s.copy}>
+      <div className={s.copy} data-reveal>
         <h2 className={`${s.h2} display`}>Sealed on-chain.</h2>
         <p className="muted">
           Once a day Verum hashes each project’s numbers and writes the hash to its registry contract on QIE mainnet: a
@@ -218,10 +222,10 @@ const ForBuilders = () => {
   const { copied, copy } = useCopy();
   const snippet = badgeMarkdown('your-project');
   return (
-    <section className={s.section} aria-labelledby="sec-3">
+    <section className={s.section} aria-labelledby="sec-3" data-reveal-group>
       <Rule id="sec-3">For builders and judges</Rule>
       <div className={s.three}>
-        <div className="panel">
+        <div className="panel" data-reveal data-float>
           <h3 className={s.h3}>Builders</h3>
           <p className="muted">
             Track your three 90-day milestones from the winners’ date. Each one is marked on-chain the day you cross it.
@@ -230,14 +234,14 @@ const ForBuilders = () => {
             Register your project →
           </Link>
         </div>
-        <div className="panel">
+        <div className="panel" data-reveal data-float>
           <h3 className={s.h3}>Judges</h3>
           <p className="muted">One link per project: Recorded vs Verum, retention, flags with reasons and the Seals behind them.</p>
           <Link to="/explore" className={s.panelLink}>
             Open the leaderboard →
           </Link>
         </div>
-        <div className="panel">
+        <div className="panel" data-reveal data-float>
           <h3 className={s.h3}>Developers</h3>
           <p className="muted">A public JSON API and a README badge.</p>
           <div className={s.snippet}>
@@ -257,10 +261,35 @@ const ForBuilders = () => {
   );
 };
 
+/** GSAP + ScrollTrigger + Lenis, fetched after idle so they never compete with the hero (§7.1). */
+const useLandingMotion = (root: RefObject<HTMLDivElement | null>) => {
+  useEffect(() => {
+    if (prefersReducedMotion() || !root.current) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    const cancelIdle = whenIdle(
+      () =>
+        void import('../motion/landing').then(({ startLandingMotion }) => {
+          if (!cancelled && root.current) stop = startLandingMotion(root.current);
+        }),
+    );
+    return () => {
+      cancelled = true;
+      cancelIdle();
+      stop?.();
+    };
+  }, [root]);
+};
+
 export const Landing = () => {
   useDocumentTitle('Verum · What’s real on QIE');
+  const root = useRef<HTMLDivElement>(null);
+  useLandingMotion(root);
+  // The Line on the landing scene: chain-wide real-activity share (§7.4).
+  const share = usePulse().data?.data.real_share ?? null;
   return (
-    <div className="page">
+    <div className="page" ref={root}>
+      <SceneBackdrop variant="landing" line={share} />
       <section className={s.hero}>
         <h1 className={`${s.h1} display`}>Real users, on the record.</h1>
         <p className={s.sub}>Paste any QIE contract. See what’s recorded, what’s real, and what’s sealed on-chain.</p>

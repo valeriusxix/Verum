@@ -181,6 +181,11 @@ export const explorerAddressCountersSchema = z.looseObject({
   validations_count: uintString,
 });
 
+/** `GET /api/v2/stats/charts/transactions`: complete UTC days, newest first. */
+export const explorerTxChartSchema = z.looseObject({
+  chart_data: z.array(z.looseObject({ date: z.iso.date(), transaction_count: z.number().int().nonnegative() })),
+});
+
 /** `GET /api/v2/stats`. `coin_price` is the QIE/USD fallback (§4.3). */
 export const explorerStatsSchema = z.looseObject({
   total_transactions: uintString,

@@ -6,15 +6,18 @@
   box-sizing: border-box;
 }
 
+/* The page colour lives on <html> only. A body background would paint over every z-index: -1
+   layer (the dot lattice, the WebGL scene), because body isn't a stacking context. */
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  background: var(--nox);
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: var(--nox);
+  background: transparent;
   color: var(--marble);
   font-family: var(--font-ui);
   font-size: var(--t-16);
@@ -33,6 +36,36 @@ body::before {
   background-image: radial-gradient(rgba(236, 230, 218, 0.06) 1px, transparent 1px);
   background-size: 8px 8px;
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.5) 60%, rgba(0, 0, 0, 0.25) 100%);
+  /* Landing parallax (§7.5): the grid moves at 0.5 of scroll, max 40 px; set by motion/landing.ts. */
+  transform: translate3d(0, var(--grid-shift, 0px), 0);
+}
+
+/* Lenis (§7.5). */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+/* Count-up refresh: cross-fade, not recount (§7.5). */
+.count-fade {
+  animation: count-fade 250ms var(--ease);
+}
+@keyframes count-fade {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 h1,

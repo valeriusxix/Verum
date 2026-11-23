@@ -1,0 +1,160 @@
+{
+ "note": "Seed for the build-time scene fallback when the API is unreachable. From GET /v1/chain/activity on 2026-11-22: real_txs = explorer daily txs minus known system (oracle bot) txs.",
+ "days": [
+  {
+   "day": "2026-10-22",
+   "total_txs": 1917,
+   "real_txs": 1670
+  },
+  {
+   "day": "2026-10-23",
+   "total_txs": 1607,
+   "real_txs": 1394
+  },
+  {
+   "day": "2026-10-24",
+   "total_txs": 7066,
+   "real_txs": 6919
+  },
+  {
+   "day": "2026-10-25",
+   "total_txs": 1496,
+   "real_txs": 1374
+  },
+  {
+   "day": "2026-10-26",
+   "total_txs": 1727,
+   "real_txs": 1418
+  },
+  {
+   "day": "2026-10-27",
+   "total_txs": 7686,
+   "real_txs": 7539
+  },
+  {
+   "day": "2026-10-28",
+   "total_txs": 1525,
+   "real_txs": 1319
+  },
+  {
+   "day": "2026-10-29",
+   "total_txs": 1732,
+   "real_txs": 1312
+  },
+  {
+   "day": "2026-10-30",
+   "total_txs": 1817,
+   "real_txs": 1305
+  },
+  {
+   "day": "2026-10-31",
+   "total_txs": 1346,
+   "real_txs": 1310
+  },
+  {
+   "day": "2026-11-01",
+   "total_txs": 1389,
+   "real_txs": 1334
+  },
+  {
+   "day": "2026-11-02",
+   "total_txs": 1544,
+   "real_txs": 1325
+  },
+  {
+   "day": "2026-11-03",
+   "total_txs": 1463,
+   "real_txs": 1333
+  },
+  {
+   "day": "2026-11-04",
+   "total_txs": 1603,
+   "real_txs": 1271
+  },
+  {
+   "day": "2026-11-05",
+   "total_txs": 1525,
+   "real_txs": 1204
+  },
+  {
+   "day": "2026-11-06",
+   "total_txs": 1398,
+   "real_txs": 937
+  },
+  {
+   "day": "2026-11-07",
+   "total_txs": 1420,
+   "real_txs": 1379
+  },
+  {
+   "day": "2026-11-08",
+   "total_txs": 1478,
+   "real_txs": 1368
+  },
+  {
+   "day": "2026-11-09",
+   "total_txs": 2086,
+   "real_txs": 1682
+  },
+  {
+   "day": "2026-11-10",
+   "total_txs": 1758,
+   "real_txs": 1430
+  },
+  {
+   "day": "2026-11-11",
+   "total_txs": 1633,
+   "real_txs": 1371
+  },
+  {
+   "day": "2026-11-12",
+   "total_txs": 1591,
+   "real_txs": 1334
+  },
+  {
+   "day": "2026-11-13",
+   "total_txs": 1726,
+   "real_txs": 1261
+  },
+  {
+   "day": "2026-11-14",
+   "total_txs": 1784,
+   "real_txs": 1231
+  },
+  {
+   "day": "2026-11-15",
+   "total_txs": 1761,
+   "real_txs": 1238
+  },
+  {
+   "day": "2026-11-16",
+   "total_txs": 1724,
+   "real_txs": 1265
+  },
+  {
+   "day": "2026-11-17",
+   "total_txs": 1778,
+   "real_txs": 1350
+  },
+  {
+   "day": "2026-11-18",
+   "total_txs": 1688,
+   "real_txs": 1327
+  },
+  {
+   "day": "2026-11-19",
+   "total_txs": 1772,
+   "real_txs": 1368
+  },
+  {
+   "day": "2026-11-20",
+   "total_txs": 2023,
+   "real_txs": 1337
+  },
+  {
+   "day": "2026-11-21",
+   "total_txs": 1720,
+   "real_txs": 1270
+  }
+ ]
+}

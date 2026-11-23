@@ -153,6 +153,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
         'GET /v1/projects/:slug/ownership-message?contract=',
         'POST /v1/ownership-proofs {slug, contract, signature}',
         'GET /v1/chain/pulse',
+        'GET /v1/chain/activity',
         'GET /badge/:slug.svg?metric=organic_wau|organic_mau|verum_score|cumulative_wallets|tx_count_30d|usd_volume_30d|d7_retention',
       ],
     }),
@@ -297,6 +298,8 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
     if (!pulse) throw new HttpError(404, 'not_found', 'no chain pulse recorded yet');
     return ok(c, pulse, pulse.price_source);
   });
+
+  app.get('/v1/chain/activity', async (c) => ok(c, await repo.activity()));
 
   app.get('/badge/:file', async (c) => {
     const m = /^(.+)\.svg$/.exec(c.req.param('file'));

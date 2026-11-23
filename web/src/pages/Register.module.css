@@ -179,3 +179,11 @@
     margin-bottom: 8px;
   }
 }
+
+/* Buttons keep their own width inside the column layout. */
+.stepBody > :global(.btn) {
+  align-self: flex-start;
+}
+.header {
+  margin-bottom: 24px;
+}

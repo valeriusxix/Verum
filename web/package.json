@@ -17,9 +17,12 @@
     "@verum/shared": "workspace:*",
     "d3-scale": "4.0.3",
     "d3-shape": "3.2.1",
+    "gsap": "3.15.1",
+    "lenis": "1.3.27",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "7.18.6",
+    "three": "0.187.0",
     "viem": "^2.57.20",
     "wagmi": "2.19.5"
   },
@@ -28,6 +31,7 @@
     "@types/d3-shape": "3.2.0",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "vite": "^8.3.8"
   }

@@ -32,16 +32,14 @@ export const createRpc = (network: QieNetwork): Rpc => {
 
 /**
  * Light client for the registry listener (getBlockNumber + getLogs on one address). Short timeouts
- * and latency ranking, so an unreachable endpoint (rpc1testnet, 21 Nov) costs seconds, not minutes.
+ * and no retries, so an unreachable endpoint (rpc1testnet, 21 Nov) costs seconds, not minutes.
  */
 export const createRegistryClient = (network: QieNetwork): PublicClient => {
   const { chain, readRpcUrls } = NETWORKS[network];
   return createPublicClient({
     chain,
-    transport: fallback(
-      readRpcUrls.map((url) => http(url, { timeout: 6_000, retryCount: 0 })),
-      { rank: { interval: 60_000, timeout: 5_000 } },
-    ),
+    // No latency ranking: its timer would keep the CLIs (rollup, track) from exiting.
+    transport: fallback(readRpcUrls.map((url) => http(url, { timeout: 6_000, retryCount: 0 }))),
   }) as PublicClient;
 };
 

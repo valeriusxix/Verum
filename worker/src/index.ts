@@ -10,6 +10,7 @@ import { createContext } from './context';
 import { migrate } from './db/migrate';
 import { logger } from './log';
 import { syncPrices } from './prices';
+import { syncChainActivity } from './activity';
 import { syncPulse } from './pulse';
 import { releaseForeignClaims, syncRegistry } from './registry/listener';
 import { rollupAll } from './rollup';
@@ -61,6 +62,9 @@ const main = async () => {
       await rollupAll({ sql, rpc, log: logger('rollup') });
       await syncPulse({ sql, rpc, api, log: logger('pulse') }).catch((err) =>
         log.error('pulse failed', { error: err instanceof Error ? err.message : String(err) }),
+      );
+      await syncChainActivity({ sql, api, log: logger('activity') }).catch((err) =>
+        log.error('chain activity failed', { error: err instanceof Error ? err.message : String(err) }),
       );
     } finally {
       rolling = false;

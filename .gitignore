@@ -34,3 +34,4 @@ Assets/
 
 # web: fonts copied from @fontsource at dev/build time (web/vite.config.ts)
 web/public/fonts/
+web/public/scene-fallback.svg

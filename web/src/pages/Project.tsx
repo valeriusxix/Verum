@@ -15,7 +15,7 @@ import {
   type ProjectDto,
   type ProjectStatsDto,
 } from '@verum/shared';
-import { Suspense, lazy, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ErrorNote, ExtIcon, PROVISIONAL_REASON, ProvisionalBadge, Rule, Skeleton, Time, TxLink } from '../components/bits';
 import { Omnibox } from '../components/Omnibox';
@@ -24,6 +24,9 @@ import { ApiRequestError, type MetricRange } from '../lib/api';
 import { REGISTRY, badgeMarkdown, badgeUrl, projectUrl } from '../lib/env';
 import { DASH, fmtDecimal, fmtInt, fmtPct, fmtScore, fmtUsd, trackLabel } from '../lib/format';
 import { useCopy, useDocumentTitle } from '../lib/hooks';
+import { whenIdle } from '../lib/idle';
+import { SceneBackdrop } from '../scene/SceneBackdrop';
+import { prefersReducedMotion } from '../scene/quality';
 import { useMetrics, useProject, useSync } from '../lib/queries';
 import { CohortPanel, ContractsPanel, MethodsPanel, MilestonesPanel, SealsPanel, SignalPanel } from './ProjectSections';
 import s from './Project.module.css';
@@ -301,8 +304,28 @@ const Registered = ({ tx }: { tx: string }) => (
   </div>
 );
 
+/** Lenis on the project page (§7.2), lazy, never under reduced motion. Tables opt out (data-lenis-prevent). */
+const useLenis = () =>
+  useEffect(() => {
+    if (prefersReducedMotion()) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    const cancelIdle = whenIdle(
+      () =>
+        void import('../motion/lenis').then(({ startLenis }) => {
+          if (!cancelled) stop = startLenis();
+        }),
+    );
+    return () => {
+      cancelled = true;
+      cancelIdle();
+      stop?.();
+    };
+  }, []);
+
 export default function Project() {
   const { slug = '' } = useParams();
+  useLenis();
   const registeredTx = (useLocation().state as { registeredTx?: string } | null)?.registeredTx ?? null;
   const project = useProject(slug, registeredTx !== null);
   const p = project.data?.data;
@@ -332,8 +355,11 @@ export default function Project() {
     );
   }
 
+  // The Line behind the header: this project's Verum score (§7.4).
+  const score = p?.stats?.verum_score;
   return (
     <div className="page">
+      <SceneBackdrop variant="project" line={score === null || score === undefined ? null : score / 100} />
       {p ? (
         <>
           {registeredTx && !p.claimed && <Registered tx={registeredTx} />}

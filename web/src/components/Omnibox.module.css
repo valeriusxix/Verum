@@ -45,7 +45,8 @@
 }
 /* The field shows the focus ring instead of the bare input. */
 .field:has(.input:focus-visible) {
-  outline: 2px solid var(--aurum);
+  /* Neutral: gold is kept for the CTA and the scene's Line (≤ 2 places per screen, §7.3). */
+  outline: 2px solid var(--marble-dim);
   outline-offset: 2px;
 }
 

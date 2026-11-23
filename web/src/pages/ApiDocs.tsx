@@ -29,7 +29,10 @@ const ENDPOINTS: [string, string][] = [
   ['GET /v1/projects/:slug/snapshots/:date', 'One Seal’s payload plus `canonical`, the exact string that was hashed.'],
   ['GET /v1/projects/:slug/sync', 'Backfill status and progress (cached 5 s).'],
   ['GET /v1/contracts/:address', 'Which project tracks a contract (`project: null` if none).'],
+  ['GET /v1/projects/:slug/ownership-message?contract=', 'The exact EIP-191 text a contract’s creator signs to prove it belongs to the project.'],
+  ['POST /v1/ownership-proofs', 'Body `{slug, contract, signature}`. Verified against the creator; never cached; 10 per minute per IP.'],
   ['GET /v1/chain/pulse', 'Today’s chain txs, real-activity share, QIE price and source, all 7 oracle feeds with age.'],
+  ['GET /v1/chain/activity', 'Last 90 complete days of chain txs: total, known system (oracle bot) and real; plus bot-flagged wallets.'],
   ['GET /badge/:slug.svg?metric=', 'README badge (SVG, cached 10 min).'],
 ];
 

@@ -235,7 +235,7 @@ const ContractRow = ({
           )}
         </>
       );
-      if (!mine && d.creator) {
+      if (me !== null && !mine && d.creator) {
         msg = (
           <>
             {msg}
