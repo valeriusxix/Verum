@@ -35,7 +35,7 @@ type WindowWithWallets = Window & { qie?: EIP1193Provider; ethereum?: EIP1193Pro
 const LEGACY_QIE_ID = 'qie-legacy';
 const BROWSER_WALLET_ID = 'browser-wallet';
 
-const transports = (net: 'mainnet' | 'testnet') => fallback(NETWORKS[net].readRpcUrls.map((u) => http(u, { timeout: 20_000 })));
+const transports = (net: 'mainnet' | 'testnet') => fallback(NETWORKS[net].readRpcUrls.map((u) => http(u, { timeout: 8_000, retryCount: 1 })));
 
 export const wagmiConfig = createConfig({
   chains: [qie, qieTestnet],

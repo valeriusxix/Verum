@@ -19,11 +19,23 @@ export const QIE_MAINNET_RPC_URLS = [
   'https://rpc5mainnet.qie.digital/',
 ] as const;
 
-export const QIE_TESTNET_RPC_URLS = ['https://rpc1testnet.qie.digital/'] as const;
+/**
+ * Testnet RPCs, best first (checked 23 Nov 2026 from the dev machine):
+ *  - rpc5testnet, rpc4testnet: answer (chain 0x7bf), eth_call + eth_getLogs work, CORS open; both
+ *    time out now and then (rpc4 more often), so they run behind fallback() with short timeouts;
+ *  - rpc1testnet: connection timeouts since 21 Nov; kept last in case it comes back;
+ *  - rpc2/rpc6 time out on connect; rpc3 has no DNS record. Not listed.
+ * Wallets get this list (as the chain's rpcUrls) when they add QIE Testnet.
+ */
+export const QIE_TESTNET_RPC_URLS = [
+  'https://rpc5testnet.qie.digital/',
+  'https://rpc4testnet.qie.digital/',
+  'https://rpc1testnet.qie.digital/',
+] as const;
 
 /**
- * Read-only fallback for testnet (21 Nov 2026: rpc1testnet unreachable while the chain kept
- * producing blocks). Blockscout's eth-rpc answers eth_blockNumber, eth_getLogs and receipts from
+ * Read-only last resort for testnet (added 21 Nov 2026 when rpc1testnet was the only listed RPC
+ * and unreachable). Blockscout's eth-rpc answers eth_blockNumber, eth_getLogs and receipts from
  * its own index; it can't proxy eth_call while the node is down. Only used as the LAST transport
  * for reads (listener, receipts). Never handed to wallets as a chain RPC.
  */
