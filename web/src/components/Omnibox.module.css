@@ -17,7 +17,7 @@
   transition: border-color var(--dur) var(--ease);
 }
 .field:focus-within {
-  border-color: rgba(236, 230, 218, 0.36);
+  border-color: rgba(243, 236, 236, 0.36);
 }
 .md .field {
   height: 48px;
@@ -45,7 +45,7 @@
 }
 /* The field shows the focus ring instead of the bare input. */
 .field:has(.input:focus-visible) {
-  /* Neutral: gold is kept for the CTA and the scene's Line (≤ 2 places per screen, §7.3). */
+  /* Neutral: wine is kept for the CTA and the scene's Line (≤ 2 places per screen, §7.3). */
   outline: 2px solid var(--marble-dim);
   outline-offset: 2px;
 }
@@ -116,7 +116,7 @@
   height: 6px;
   margin-right: 8px;
   border-radius: 50%;
-  background: var(--cinnabar);
+  background: var(--amber);
   vertical-align: middle;
 }
 

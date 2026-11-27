@@ -21,7 +21,7 @@
   width: 14px;
   height: 8px;
   border-radius: 2px;
-  background: rgba(133, 138, 144, 0.22);
+  background: rgba(138, 132, 134, 0.22);
 }
 .toggle {
   margin-left: auto;
@@ -45,7 +45,7 @@
   stroke-width: 1;
 }
 .tickMinor {
-  stroke: rgba(133, 138, 144, 0.55);
+  stroke: rgba(138, 132, 134, 0.55);
   stroke-width: 1;
 }
 .label {
@@ -55,11 +55,11 @@
   font-variant-numeric: tabular-nums;
 }
 .labelDim {
-  fill: rgba(133, 138, 144, 0.75);
+  fill: rgba(138, 132, 134, 0.75);
 }
 
 .txArea {
-  fill: rgba(133, 138, 144, 0.14);
+  fill: rgba(138, 132, 134, 0.14);
   stroke: none;
 }
 .raw {

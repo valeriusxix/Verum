@@ -115,7 +115,7 @@ export const ErrorNote = ({ error, what }: { error: unknown; what: string }) => 
 
 export const Empty = ({ children }: { children: ReactNode }) => <p className={s.empty}>{children}</p>;
 
-/** Gold engraved stamp for a Seal: date + first 6 hash chars (§7.3). */
+/** Wine engraved stamp for a Seal: date + first 6 hash chars (§7.3). */
 export const SealStamp = ({ date, hash, size = 56 }: { date: string; hash: string; size?: number }) => {
   const [, m, d] = date.split('-');
   const h = hash.replace(/^0x/, '').slice(0, 6);

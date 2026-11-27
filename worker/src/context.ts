@@ -1,4 +1,7 @@
 import { NETWORKS, resolveRegistry } from '@verum/shared';
+import { createPublicClient, createWalletClient, fallback, http, type Hex, type PublicClient } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import type { AttesterDeps } from './attester';
 import { createDb } from './db';
 import { loadEnv } from './env';
 import { ExplorerClient } from './explorer/client';
@@ -28,5 +31,23 @@ export const createContext = () => {
         registry,
       }
     : null;
-  return { env, sql, api, rpc, deps, registryDeps };
+
+  // Attester: a wallet on the REGISTRY network. Only built when a key is set.
+  let attesterDeps: AttesterDeps | null = null;
+  if (registry && env.ATTESTER_PK) {
+    const net = NETWORKS[registryNetwork];
+    const transport = fallback(net.readRpcUrls.map((u) => http(u, { timeout: 15_000, retryCount: 1 })));
+    const pk = (env.ATTESTER_PK.startsWith('0x') ? env.ATTESTER_PK : `0x${env.ATTESTER_PK}`) as Hex;
+    attesterDeps = {
+      sql,
+      api,
+      rollup: { sql, rpc, log: logger('rollup') },
+      log: logger('attester'),
+      registry: { network: registry.network, address: registry.address },
+      publicClient: createPublicClient({ chain: net.chain, transport }) as PublicClient,
+      wallet: createWalletClient({ account: privateKeyToAccount(pk), chain: net.chain, transport }),
+      minBalanceQie: env.ATTESTER_MIN_BALANCE_QIE ?? null,
+    };
+  }
+  return { env, sql, api, rpc, deps, registryDeps, attesterDeps };
 };

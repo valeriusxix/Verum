@@ -6,14 +6,14 @@
 import { LABELS, WALLET_FLAGS, WALLET_FLAG_RULES, type FlagDto, type WalletFlag } from '@verum/shared';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { Address, Empty, ErrorNote, Rule, Skeleton } from '../components/bits';
+import { Address, Empty, ErrorNote, Rule, SealStamp, Skeleton, TxLink } from '../components/bits';
 import { CountUp } from '../components/CountUp';
 import { Omnibox } from '../components/Omnibox';
-import { badgeMarkdown } from '../lib/env';
-import { ageOf, fmtAge, fmtDecimal, fmtInt, fmtPct } from '../lib/format';
+import { REGISTRY, badgeMarkdown } from '../lib/env';
+import { ageOf, fmtAge, fmtDay, fmtDecimal, fmtInt, fmtPct } from '../lib/format';
 import { useCopy, useDocumentTitle } from '../lib/hooks';
 import { whenIdle } from '../lib/idle';
-import { useFlags, usePulse, useProject, useProjects } from '../lib/queries';
+import { useFlags, useLatestSeals, usePulse, useProject, useProjects } from '../lib/queries';
 import { SceneBackdrop } from '../scene/SceneBackdrop';
 import { prefersReducedMotion } from '../scene/quality';
 import s from './Landing.module.css';
@@ -197,6 +197,45 @@ const OracleHealth = () => {
   );
 };
 
+const LatestSeals = () => {
+  const seals = useLatestSeals(6);
+  if (seals.isError) return <ErrorNote error={seals.error} what="the latest Seals" />;
+  if (!seals.data) {
+    return (
+      <ul className={s.sealList}>
+        {[0, 1, 2].map((i) => (
+          <li key={i}>
+            <Skeleton h={56} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (!seals.data.data.length) {
+    return <Empty>The first Seals are written the day after a project registers on the mainnet registry, at 00:05 UTC.</Empty>;
+  }
+  return (
+    <ul className={s.sealList}>
+      {seals.data.data.map((x) => (
+        <li key={`${x.slug}-${x.period_end}`}>
+          <SealStamp date={x.period_end} hash={x.metrics_hash} size={48} />
+          <div className={s.sealText}>
+            <Link to={`/p/${x.slug}`} className={s.sealName}>
+              {x.name}
+            </Link>
+            <span className="muted mono">{fmtDay(x.period_end)}</span>
+          </div>
+          <div className={`${s.sealNums} num`}>
+            <span className="verum">{fmtInt(x.organic_wallets)}</span>
+            <span className="muted"> / {fmtInt(x.raw_wallets)} wallets · {fmtInt(x.tx_count)} txs</span>
+          </div>
+          <TxLink hash={x.tx_hash} base={REGISTRY?.explorer} />
+        </li>
+      ))}
+    </ul>
+  );
+};
+
 const Sealed = () => (
   <section className={s.section} aria-labelledby="sec-2" data-reveal-group data-scene-key>
     <Rule id="sec-2">Sealed</Rule>
@@ -207,10 +246,8 @@ const Sealed = () => (
           Once a day Verum hashes each project’s numbers and writes the hash to its registry contract on QIE mainnet: a
           Seal. Anyone can fetch the payload, hash it in the browser and check it against the chain.
         </p>
-        <div className={`${s.seals} slab`}>
-          <Empty>
-            The first Seals are written after the registry goes live on mainnet (24 Nov), at 00:05 UTC each day.
-          </Empty>
+        <div className={`${s.seals} slab`} data-lenis-prevent>
+          <LatestSeals />
         </div>
       </div>
       <OracleHealth />
@@ -287,9 +324,10 @@ export const Landing = () => {
   useLandingMotion(root);
   // The Line on the landing scene: chain-wide real-activity share (§7.4).
   const share = usePulse().data?.data.real_share ?? null;
+  const seals = useLatestSeals(6).data?.data;
   return (
     <div className="page" ref={root}>
-      <SceneBackdrop variant="landing" line={share} />
+      <SceneBackdrop variant="landing" line={share} seals={seals} />
       <section className={s.hero}>
         <h1 className={`${s.h1} display`}>Real users, on the record.</h1>
         <p className={s.sub}>Paste any QIE contract. See what’s recorded, what’s real, and what’s sealed on-chain.</p>

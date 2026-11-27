@@ -189,6 +189,18 @@ export interface SnapshotListItem {
   tx_hash: string | null;
 }
 
+/** GET /v1/seals/latest (owner decision 27 Nov): newest on-chain Seals across all projects. */
+export interface SealFeedItem {
+  slug: string;
+  name: string;
+  period_end: string;
+  metrics_hash: string;
+  tx_hash: string;
+  organic_wallets: number;
+  raw_wallets: number;
+  tx_count: number;
+}
+
 export interface SnapshotDto extends SnapshotListItem {
   payload: unknown;
   /** The exact bytes that were hashed: keccak256(utf8(canonical)) must equal metrics_hash. */

@@ -56,7 +56,7 @@
   border-bottom: 0;
 }
 .table tbody tr:hover td {
-  background: rgba(236, 230, 218, 0.02);
+  background: rgba(243, 236, 236, 0.02);
 }
 
 .sortBtn {

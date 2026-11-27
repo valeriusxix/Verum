@@ -23,13 +23,21 @@ export const REGISTRY_DEPLOYMENTS: Readonly<Partial<Record<QieNetwork, RegistryD
     admin: '0x7bb1c5aaB342892829e7d845bF094CA4a3a12465',
     attester: '0xcA2088DdEF3d868e56905957600950a840FeCCC0',
   },
-  // mainnet: Day 9 (24 Nov).
+  // Day 9, 27 Nov 2026 08:25 UTC. Verified on mainnet.qie.digital (solc 0.8.24). Same address as
+  // testnet: same deployer at the same nonce. Always pair the address with its network.
+  mainnet: {
+    address: '0xF5B151fCcf3C4b79345643f634f29A584d461390',
+    deployTx: '0xe0ba5dd69bdaac950d8e9743977f7f306174f0de2dd062d974235f16759cd0c9',
+    deployBlock: 12_205_932,
+    admin: '0x7bb1c5aaB342892829e7d845bF094CA4a3a12465',
+    attester: '0xcA2088DdEF3d868e56905957600950a840FeCCC0',
+  },
 };
 
 /**
  * The registry for a network: an explicit override (env `REGISTRY_ADDRESS`) wins, else the
- * recorded deployment. Until the Day 9 mainnet deploy, registrations run on the testnet registry
- * while Verum indexes mainnet contracts (`REGISTRY_NETWORK=testnet`, owner decision 21 Nov).
+ * recorded deployment. Before the Day 9 mainnet deploy (27 Nov), registrations ran on the testnet
+ * registry while Verum indexed mainnet contracts (`REGISTRY_NETWORK=testnet`, owner decision 21 Nov).
  */
 export const resolveRegistry = (
   network: QieNetwork,

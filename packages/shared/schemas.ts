@@ -339,6 +339,9 @@ export const contractParamSchema = z.object({ address: addressSchema });
 /** GET /v1/projects/:slug/snapshots/:date */
 export const snapshotParamsSchema = z.object({ slug: slugSchema, date: isoDateSchema });
 
+/** GET /v1/seals/latest?limit= (default 12, max 50). */
+export const latestSealsQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(50).default(12) });
+
 /** README badge metrics (§8: GET /badge/:slug.svg?metric=organic_wau). */
 export const BADGE_METRICS = [
   'organic_wau',

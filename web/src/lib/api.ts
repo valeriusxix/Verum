@@ -5,6 +5,7 @@
 import type {
   ApiEnvelope,
   ChainActivityDto,
+  SealFeedItem,
   ChainPulseDto,
   CohortDto,
   ContractLookupDto,
@@ -92,6 +93,7 @@ export const api = {
   sync: (slug: string, signal?: AbortSignal) => get<SyncDto>(`/v1/projects/${enc(slug)}/sync`, signal),
   pulse: (signal?: AbortSignal) => get<ChainPulseDto>('/v1/chain/pulse', signal),
   activity: (signal?: AbortSignal) => get<ChainActivityDto>('/v1/chain/activity', signal),
+  latestSeals: (limit = 12, signal?: AbortSignal) => get<SealFeedItem[]>(`/v1/seals/latest?limit=${limit}`, signal),
   contract: (address: string, signal?: AbortSignal) => get<ContractLookupDto>(`/v1/contracts/${enc(address)}`, signal),
   ownershipMessage: (slug: string, contract: string, signal?: AbortSignal) =>
     get<OwnershipMessageDto>(`/v1/projects/${enc(slug)}/ownership-message?contract=${enc(contract)}`, signal),

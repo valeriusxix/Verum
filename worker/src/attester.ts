@@ -1,0 +1,280 @@
+/**
+ * Attester (§3, §6): the Verum backend key, the only caller of `snapshot` and `markMilestone`.
+ *
+ * Seals (daily, after 00:05 UTC): for every project claimed on the current registry, seal the last
+ * complete UTC day D, once:
+ *   1. D must really be complete: every contract synced past D's last block (explorer
+ *      getblocknobytime), then the project is re-rolled so D's daily row is final.
+ *   2. payload = sealPayload(D's daily_metrics row + D's cohort row), hash = keccak256(canonical JSON)
+ *      (packages/shared/snapshot.ts, the same bytes the API serves and the browser re-hashes).
+ *   3. The row goes into `snapshots` first (tx_hash null), then `snapshot(id, periodEnd, hash,
+ *      organic, raw, txCount)` is sent; the receipt's hash is stored. The listener also records it
+ *      from the Snapshot event. The contract rejects anything not strictly after `lastPeriodEnd`.
+ *   A quiet day is sealed with zeros. Wallet and tx counts are D's daily row (Day 6 rule).
+ *
+ * Milestones: when a claimed project's current value (project_stats, MILESTONE_STAT_COLUMN) meets an
+ * unreached target, `markMilestone(id, idx, value)` is sent with the value in the on-chain units
+ * (floored, onboarding.ts). The registry re-checks value ≥ target.
+ *
+ * Owner decision 27 Nov: right after the mainnet deploy the attester seals the previous day
+ * (26 Nov) for projects with a complete day, then daily at 00:05 UTC. That falls out of the rule
+ * above: the last complete day is always yesterday once it's past 00:05.
+ *
+ * Integrity (§9): the attester never sends anything but these two calls, and its txs are counted
+ * separately from user txs on Verum's own page.
+ */
+import {
+  MILESTONE_STAT_COLUMN,
+  WINNERS_DATE_UTC,
+  encodeMilestoneTarget,
+  encodeMilestoneValue,
+  metricsHash,
+  periodEndFromDate,
+  sealPayload,
+  verumRegistryAbi,
+  EMPTY_SEAL_DAILY,
+  type MilestoneMetric,
+  type QieNetwork,
+  type SealCohort,
+  type SealDaily,
+} from '@verum/shared';
+import { z } from 'zod';
+import { formatEther, parseEther, type Hex, type PublicClient, type WalletClient } from 'viem';
+import type { Sql } from './db';
+import type { ExplorerApi } from './explorer/api';
+import type { Logger } from './log';
+import { DAY_MS, dayIndex, dayKey } from './metrics/model';
+import { rollupProject, type RollupDeps } from './rollup';
+
+/** Seals are written for the day that ended, from 00:05 UTC (§3). */
+export const SEAL_AFTER_MS = 5 * 60_000;
+
+export interface AttesterDeps {
+  sql: Sql;
+  /** Explorer on the DATA network (block-by-time for day boundaries). */
+  api: Pick<ExplorerApi, 'client'>;
+  rollup: RollupDeps;
+  log: Logger;
+  registry: { network: QieNetwork; address: Hex };
+  /** Registry-network clients. */
+  publicClient: Pick<PublicClient, 'readContract' | 'simulateContract' | 'waitForTransactionReceipt' | 'getBalance'>;
+  wallet: WalletClient;
+  /** Warn below this balance (QIE). */
+  minBalanceQie: number | null;
+}
+
+/** The last complete UTC day that may be sealed at `nowMs`, as a day index. Pure. */
+export const sealableDay = (nowMs: number): number => {
+  const today = dayIndex(nowMs);
+  return nowMs >= today * DAY_MS + SEAL_AFTER_MS ? today - 1 : today - 2;
+};
+
+/** Milestone deadline: the clock starts on the winners' date (§5.5). Pure. */
+export const milestoneOpen = (nowMs: number, windowDays: number): boolean =>
+  nowMs < Date.parse(`${WINNERS_DATE_UTC}T00:00:00Z`) + windowDays * DAY_MS;
+
+const blockByTimeSchema = z.object({
+  status: z.literal('1'),
+  result: z.object({ blockNumber: z.string().regex(/^\d+$/) }),
+});
+
+const lastBlockOfDay = async (api: AttesterDeps['api'], day: number) =>
+  Number(
+    (
+      await api.client.v1(
+        { module: 'block', action: 'getblocknobytime', timestamp: ((day + 1) * DAY_MS) / 1000 - 1, closest: 'before' },
+        blockByTimeSchema,
+      )
+    ).result.blockNumber,
+  );
+
+interface ClaimedProject {
+  id: number;
+  slug: string;
+  onchain_id: string;
+}
+
+const claimedProjects = (d: AttesterDeps) => d.sql<ClaimedProject[]>`
+  select id, slug, onchain_project_id::text as onchain_id from projects
+  where claimed and registry_network = ${d.registry.network} and onchain_project_id is not null
+  order by id`;
+
+// ---------------------------------------------------------------- seals
+
+const dailyRow = async (sql: Sql, projectId: number, day: string): Promise<SealDaily> => {
+  const [r] = await sql<
+    {
+      raw_dau: number;
+      organic_dau: number;
+      new_wallets: number;
+      returning_wallets: number;
+      tx_count: number;
+      success_rate: number | null;
+      qie_volume: string;
+      qusdc_volume: string;
+      usd_volume: string | null;
+      qie_usd: string | null;
+      price_source: 'oracle' | 'explorer' | null;
+    }[]
+  >`
+    select raw_dau, organic_dau, new_wallets, returning_wallets, tx_count, success_rate,
+      qie_volume::text, qusdc_volume::text, usd_volume::text, qie_usd::text, price_source
+    from daily_metrics where project_id = ${projectId} and day = ${day}`;
+  if (!r) return { ...EMPTY_SEAL_DAILY };
+  return { ...r, success_rate: r.success_rate === null ? null : Number(r.success_rate) };
+};
+
+const cohortRow = async (sql: Sql, projectId: number, day: string): Promise<SealCohort | null> => {
+  const [c] = await sql<{ size: number; d1: number | null; d7: number | null; d30: number | null }[]>`
+    select size, d1, d7, d30 from cohorts where project_id = ${projectId} and cohort_day = ${day}`;
+  if (!c) return null;
+  const n = (x: number | null) => (x === null ? null : Number(x));
+  return { size: c.size, d1: n(c.d1), d7: n(c.d7), d30: n(c.d30) };
+};
+
+/** Every contract of the project synced past `endBlock`? (No contracts: nothing to seal.) */
+const projectComplete = async (sql: Sql, projectId: number, endBlock: number) => {
+  const rows = await sql<{ status: string | null; last: string | null }[]>`
+    select sp.status, c.last_synced_block::text as last
+    from contracts c left join sync_progress sp on sp.contract = c.address
+    where c.project_id = ${projectId}`;
+  return rows.length > 0 && rows.every((r) => r.status === 'synced' && r.last !== null && Number(r.last) >= endBlock);
+};
+
+export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {
+  const day = sealableDay(nowMs);
+  const dayStr = dayKey(day);
+  const periodEnd = periodEndFromDate(dayStr);
+  const projects = await claimedProjects(d);
+  if (!projects.length) return { sealed: 0, day: dayStr };
+
+  let endBlock: number | null = null;
+  let sealed = 0;
+  for (const p of projects) {
+    try {
+      const [done] = await d.sql`
+        select 1 from snapshots where project_id = ${p.id} and period_end = ${dayStr} and tx_hash is not null`;
+      if (done) continue;
+      const id = BigInt(p.onchain_id);
+      const last = await d.publicClient.readContract({
+        address: d.registry.address,
+        abi: verumRegistryAbi,
+        functionName: 'lastPeriodEnd',
+        args: [id],
+      });
+      if (last >= periodEnd) continue; // sealed on-chain already (the listener fills tx_hash)
+
+      endBlock ??= await lastBlockOfDay(d.api, day);
+      if (!(await projectComplete(d.sql, p.id, endBlock))) {
+        d.log.info('seal waits: day not fully synced', { slug: p.slug, day: dayStr, end_block: endBlock });
+        continue;
+      }
+      // Make D's daily row final before hashing it.
+      await rollupProject(d.rollup, p.id, nowMs);
+
+      const daily = await dailyRow(d.sql, p.id, dayStr);
+      if (daily.organic_dau > daily.raw_dau) {
+        d.log.error('seal skipped: organic > raw (the registry would revert)', { slug: p.slug, day: dayStr });
+        continue;
+      }
+      const payload = sealPayload({ slug: p.slug, onchainId: Number(p.onchain_id), periodEnd: dayStr, daily, cohort: await cohortRow(d.sql, p.id, dayStr) });
+      const hash = metricsHash(payload);
+      await d.sql`
+        insert into snapshots (project_id, period_end, metrics_hash, payload)
+        values (${p.id}, ${dayStr}, ${hash}, ${d.sql.json(payload as never)})
+        on conflict (project_id, period_end) do update set metrics_hash = excluded.metrics_hash, payload = excluded.payload
+        where snapshots.tx_hash is null`;
+
+      const { request } = await d.publicClient.simulateContract({
+        account: d.wallet.account!,
+        address: d.registry.address,
+        abi: verumRegistryAbi,
+        functionName: 'snapshot',
+        args: [id, periodEnd, hash, daily.organic_dau, daily.raw_dau, daily.tx_count],
+      });
+      const tx = await d.wallet.writeContract(request as never);
+      const receipt = await d.publicClient.waitForTransactionReceipt({ hash: tx, timeout: 180_000 });
+      if (receipt.status !== 'success') throw new Error(`snapshot tx reverted: ${tx}`);
+      await d.sql`update snapshots set tx_hash = ${tx.toLowerCase()} where project_id = ${p.id} and period_end = ${dayStr}`;
+      sealed++;
+      d.log.info('sealed', { slug: p.slug, day: dayStr, hash, tx, organic: daily.organic_dau, raw: daily.raw_dau, txs: daily.tx_count });
+    } catch (err) {
+      d.log.error('seal failed', { slug: p.slug, day: dayStr, error: err instanceof Error ? err.message.split('\n')[0] : String(err) });
+    }
+  }
+  return { sealed, day: dayStr };
+};
+
+// ---------------------------------------------------------------- milestones
+
+export const markMilestones = async (d: AttesterDeps, nowMs = Date.now()) => {
+  const rows = await d.sql<
+    { project_id: number; slug: string; onchain_id: string; idx: number; metric: MilestoneMetric; target: string; window_days: number }[]
+  >`
+    select p.id as project_id, p.slug, p.onchain_project_id::text as onchain_id, m.idx, m.metric, m.target::text, m.window_days
+    from milestones m join projects p on p.id = m.project_id
+    where m.reached_at is null and p.claimed and p.registry_network = ${d.registry.network}
+      and p.onchain_project_id is not null
+    order by p.id, m.idx`;
+  let marked = 0;
+  for (const m of rows) {
+    if (!milestoneOpen(nowMs, m.window_days)) continue;
+    const col = MILESTONE_STAT_COLUMN[m.metric];
+    if (!col) continue;
+    const [s] = await d.sql.unsafe(`select ${col}::text as v, score_provisional from project_stats where project_id = $1`, [m.project_id]);
+    if (!s || s.v === null) continue;
+    // D7 isn't measured yet while the score is provisional: never mark it from a placeholder.
+    if (m.metric === 'd7_retention' && s.score_provisional) continue;
+    const value = encodeMilestoneValue(m.metric, Number(s.v));
+    let target: bigint;
+    try {
+      target = encodeMilestoneTarget(m.metric, Number(m.target));
+    } catch {
+      continue;
+    }
+    if (value < target) continue;
+    try {
+      const { request } = await d.publicClient.simulateContract({
+        account: d.wallet.account!,
+        address: d.registry.address,
+        abi: verumRegistryAbi,
+        functionName: 'markMilestone',
+        args: [BigInt(m.onchain_id), m.idx, value],
+      });
+      const tx = await d.wallet.writeContract(request as never);
+      const receipt = await d.publicClient.waitForTransactionReceipt({ hash: tx, timeout: 180_000 });
+      if (receipt.status !== 'success') throw new Error(`markMilestone reverted: ${tx}`);
+      await d.sql`
+        update milestones set reached_at = now(), reached_tx = ${tx.toLowerCase()}
+        where project_id = ${m.project_id} and idx = ${m.idx} and reached_at is null`;
+      marked++;
+      d.log.info('milestone marked', { slug: m.slug, idx: m.idx, metric: m.metric, value: value.toString(), tx });
+    } catch (err) {
+      d.log.error('markMilestone failed', { slug: m.slug, idx: m.idx, error: err instanceof Error ? err.message.split('\n')[0] : String(err) });
+    }
+  }
+  return marked;
+};
+
+// ---------------------------------------------------------------- one pass
+
+export const attest = async (d: AttesterDeps, nowMs = Date.now()) => {
+  const address = d.wallet.account!.address;
+  const balance = await d.publicClient.getBalance({ address });
+  if (balance === 0n) {
+    d.log.error('attester has no QIE for gas: nothing sent', { address });
+    return { sealed: 0, marked: 0 };
+  }
+  if (d.minBalanceQie !== null && balance < parseEther(String(d.minBalanceQie))) {
+    d.log.warn('attester balance low', { address, balance_qie: formatEther(balance), min_qie: d.minBalanceQie });
+  }
+  const { sealed } = await sealProjects(d, nowMs);
+  const marked = await markMilestones(d, nowMs);
+  return { sealed, marked };
+};
+
+/** The on-chain `attester()` must be this key, or every call would revert. */
+export const attesterMatches = async (d: Pick<AttesterDeps, 'publicClient' | 'registry' | 'wallet'>) => {
+  const onchain = await d.publicClient.readContract({ address: d.registry.address, abi: verumRegistryAbi, functionName: 'attester' });
+  return onchain.toLowerCase() === d.wallet.account!.address.toLowerCase();
+};

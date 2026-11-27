@@ -1,7 +1,8 @@
 /*
- * Design tokens (§7.3). Every colour is a real Roman material, and colour meaning is fixed:
- * verdigris = real (Verum), ash = recorded/raw, cinnabar = noise, aurum = proven on-chain.
- * Never use them decoratively. Dark only for the MVP.
+ * Design tokens (§7.3; palette changed by the owner 27 Nov 2026: black + bright wine). Colour
+ * meaning is fixed: verdigris = real (Verum), ash = recorded/raw, amber = noise (bots, flags,
+ * errors), wine = brand and proven on-chain (CTA, Seals, milestones, the scene's Line).
+ * Never use them decoratively. Dark only.
  */
 
 @font-face {
@@ -55,25 +56,26 @@
 }
 
 :root {
-  /* palette (§7.3) */
-  --nox: #08090b;
-  --basalt: #121417;
-  --slab: #1a1d21;
-  --marble: #ece6da;
-  --ash: #858a90;
+  /* palette (§7.3, owner 27 Nov: true black, bright wine for brand + proof, amber for noise) */
+  --nox: #050505;
+  --basalt: #0F0D0E;
+  --slab: #171314;
+  --marble: #F3ECEC;
+  --ash: #8A8486;
   --verdigris: #4fd6b0;
-  --aurum: #e8b04a;
-  --cinnabar: #c8553d;
-  --hairline: rgba(236, 230, 218, 0.08);
+  --wine: #E0234E;
+  --amber: #F2A93B;
+  --wine-deep: #8E1530;
+  --hairline: rgba(243, 236, 236, 0.08);
 
   /* derived (same materials, lower intensity; never new hues) */
-  --hairline-strong: rgba(236, 230, 218, 0.16);
-  --marble-dim: rgba(236, 230, 218, 0.72);
-  --slab-raised: #20242a;
+  --hairline-strong: rgba(243, 236, 236, 0.16);
+  --marble-dim: rgba(243, 236, 236, 0.72);
+  --slab-raised: #211B1D;
   --verdigris-wash: rgba(79, 214, 176, 0.12);
-  --aurum-wash: rgba(232, 176, 74, 0.12);
-  --cinnabar-wash: rgba(200, 85, 61, 0.14);
-  --ash-wash: rgba(133, 138, 144, 0.14);
+  --wine-wash: rgba(224, 35, 78, 0.12);
+  --amber-wash: rgba(242, 169, 59, 0.14);
+  --ash-wash: rgba(138, 132, 134, 0.14);
 
   /* type */
   --font-display: 'Instrument Serif', 'Iowan Old Style', 'Times New Roman', serif;

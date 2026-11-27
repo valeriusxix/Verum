@@ -20,3 +20,12 @@ test('strings are JSON-escaped; non-finite numbers are rejected', () => {
   assert.throws(() => canonicalJson({ x: Number.NaN }));
   assert.throws(() => canonicalJson({ x: Number.POSITIVE_INFINITY }));
 });
+
+test('seal payload: versioned, quiet days are zeros, hash is stable across key order', async () => {
+  const { sealPayload, EMPTY_SEAL_DAILY, metricsHash: h } = await import('./snapshot');
+  const a = sealPayload({ slug: 'demo', onchainId: 3, periodEnd: '2026-11-26', daily: EMPTY_SEAL_DAILY, cohort: null });
+  assert.equal(a.v, 1);
+  assert.equal(a.daily_metrics.tx_count, 0);
+  const reordered = JSON.parse(JSON.stringify({ cohort: null, daily_metrics: a.daily_metrics, period_end: a.period_end, project_id: 3, project: 'demo', v: 1 }));
+  assert.equal(h(a), h(reordered));
+});

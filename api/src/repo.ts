@@ -28,6 +28,7 @@ import {
   type PriceSource,
   type PendingClaimDto,
   type ChainActivityDto,
+  type SealFeedItem,
   KNOWN_SYSTEM_ADDRESSES,
   type QieNetwork,
 } from '@verum/shared';
@@ -59,6 +60,8 @@ export interface Repo {
   sync(projectId: number): Promise<SyncDto>;
   pulse(): Promise<ChainPulseDto | null>;
   activity(): Promise<ChainActivityDto>;
+  /** Newest on-chain Seals across projects (tx_hash set). */
+  latestSeals(limit: number): Promise<SealFeedItem[]>;
   /** What an ownership proof for (slug, contract) must bind to; null when the project is unknown. */
   proofTarget(slug: string, contract: string): Promise<ProofTarget | null>;
   saveProof(p: ProofRow): Promise<void>;
@@ -323,6 +326,19 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
         select coalesce(sp.status, 'queued') as status, coalesce(sp.progress, 0) as progress, c.last_synced_block::text
         from contracts c left join sync_progress sp on sp.contract = c.address where c.project_id = ${projectId}`;
       return combineSync(rows.map((r) => ({ status: r.status, progress: Number(r.progress), last_synced_block: num(r.last_synced_block) })));
+    },
+
+    async latestSeals(limit) {
+      const rows = await sql`
+        select p.slug, p.name, s.period_end::text, s.metrics_hash, s.tx_hash,
+          coalesce(d.organic_dau, 0) as organic_wallets, coalesce(d.raw_dau, 0) as raw_wallets, coalesce(d.tx_count, 0) as tx_count
+        from snapshots s
+        join projects p on p.id = s.project_id
+        left join daily_metrics d on d.project_id = s.project_id and d.day = s.period_end
+        where s.tx_hash is not null
+        order by s.period_end desc, p.name
+        limit ${limit}`;
+      return rows as unknown as SealFeedItem[];
     },
 
     async activity() {

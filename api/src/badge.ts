@@ -7,11 +7,11 @@
 import type { BadgeMetric, ProjectStatsDto } from '@verum/shared';
 
 const C = {
-  label: '#121417', // --basalt
-  labelText: '#ECE6DA', // --marble
+  label: '#0F0D0E', // --basalt
+  labelText: '#F3ECEC', // --marble
   verum: '#4FD6B0', // --verdigris: real
-  ash: '#858A90', // --ash: recorded / unknown
-  valueText: '#08090B', // --nox
+  ash: '#8A8486', // --ash: recorded / unknown
+  valueText: '#050505', // --nox
 } as const;
 
 /** Approximate Verdana 11px advance widths (px): enough to size the box without a font engine. */

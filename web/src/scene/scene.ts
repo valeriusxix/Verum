@@ -8,9 +8,10 @@
  *  3. The Record below: PlaneGeometry(160, 60, 180, 60) displaced in the vertex shader by the last
  *     90 days of real chain txs/day (oracle bot subtracted); iso-lines via fract(height * k) in ash,
  *     peaks tinted verdigris.
- *  4. The Line: one thin aurum line at the height of the organic share (landing: chain-wide
+ *  4. The Line: one thin wine line at the height of the organic share (landing: chain-wide
  *     real-activity share; project page: that project's Verum score / 100).
- *  (5. Live Seal pulse: arrives with the Day 9 attester, when Seals exist.)
+ *  5. Live pulse: each new Seal (on-chain snapshot) sends one slow wine ring across the Record.
+ *     Rare by design, so it means something.
  *
  * Camera: slow drift (≤ 2 units, 40 s loop). On the landing page, `sceneBus.progress` (set by
  * ScrollTrigger) scrubs it through 3 keyframes. Performance: DPR ≤ 1.5, low-power GPU on mobile,
@@ -25,6 +26,7 @@ import {
   Float32BufferAttribute,
   Line,
   LineBasicMaterial,
+  LineLoop,
   LineSegments,
   Mesh,
   PerspectiveCamera,
@@ -38,12 +40,12 @@ import {
 import { sceneBus } from './bus';
 import { TERRAIN, terrainHeights } from './terrain';
 
-// §7.3 tokens. Colour meaning is fixed: verdigris = real, ash = recorded, cinnabar = noise, aurum = proven.
-const ASH = new Color('#858A90');
-const MARBLE = new Color('#ECE6DA');
+// §7.3 tokens (palette 27 Nov). Colour meaning is fixed: verdigris = real, ash = recorded, amber = noise, wine = proven.
+const ASH = new Color('#8A8486');
+const MARBLE = new Color('#F3ECEC');
 const VERDIGRIS = new Color('#4FD6B0');
-const CINNABAR = new Color('#C8553D');
-const AURUM = new Color('#E8B04A');
+const AMBER = new Color('#F2A93B');
+const WINE = new Color('#E0234E');
 
 const BASE_Y = -8; // Record floor
 const HEIGHT = 14; // Record max height
@@ -61,6 +63,8 @@ export interface SceneController {
   setSeries(real: readonly number[]): void;
   /** 0–1, or null to hide the Line. */
   setLine(value: number | null): void;
+  /** One new Seal: a slow ring across the Record. */
+  pulse(): void;
   /** One recorded tx; `noise` = system address or bot-flagged wallet. */
   spawn(noise: boolean): void;
   pause(): void;
@@ -225,10 +229,48 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
   // ---- the Line
   const lineGeo = new BufferGeometry();
   lineGeo.setAttribute('position', new Float32BufferAttribute([-hw + 4, 0, 4, hw - 4, 0, 4], 3));
-  const lineMat = new LineBasicMaterial({ color: AURUM, transparent: true, opacity: 0.9, depthWrite: false });
+  const lineMat = new LineBasicMaterial({ color: WINE, transparent: true, opacity: 0.9, depthWrite: false });
   const line = new Line(lineGeo, lineMat);
   line.visible = false;
   scene.add(line);
+
+  // ---- Seal pulses: up to 3 rings expanding over 9 s
+  const RING_S = 9;
+  const ringPts: number[] = [];
+  for (let k = 0; k < 160; k++) {
+    const a = (k / 160) * Math.PI * 2;
+    ringPts.push(Math.cos(a), 0, Math.sin(a) * (TERRAIN.depth / TERRAIN.width));
+  }
+  const ringGeo = new BufferGeometry();
+  ringGeo.setAttribute('position', new Float32BufferAttribute(ringPts, 3));
+  const rings = Array.from({ length: 3 }, () => {
+    const mat = new LineBasicMaterial({ color: WINE, transparent: true, opacity: 0, depthWrite: false });
+    const ring = new LineLoop(ringGeo, mat);
+    ring.visible = false;
+    ring.position.y = BASE_Y + HEIGHT * 0.55;
+    scene.add(ring);
+    return { ring, mat, t: -1 };
+  });
+  const stepRings = (dt: number) => {
+    for (const r of rings) {
+      if (r.t < 0) continue;
+      r.t += dt;
+      const p = r.t / RING_S;
+      if (p >= 1) {
+        r.t = -1;
+        r.ring.visible = false;
+        continue;
+      }
+      const s = 2 + p * (TERRAIN.width / 2);
+      r.ring.scale.set(s, 1, s);
+      r.mat.opacity = 0.9 * (1 - p) * Math.min(1, p * 8);
+    }
+  };
+  const pulse = () => {
+    const free = rings.find((r) => r.t < 0) ?? rings[0]!;
+    free.t = 0;
+    free.ring.visible = true;
+  };
 
   // ---- particles
   const MAX = opts.mobile ? 400 : 1500;
@@ -308,7 +350,7 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
           if (noiseOf[i]) {
             state[i] = 2;
             timer[i] = 0;
-            setColor(i, CINNABAR);
+            setColor(i, AMBER);
           } else {
             state[i] = 3;
             setColor(i, VERDIGRIS);
@@ -411,6 +453,7 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
     last = now;
     clock += dt;
     step(dt);
+    stepRings(dt);
     placeCamera(clock);
     renderer.render(scene, camera);
   };
@@ -432,6 +475,7 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
       line.position.y = BASE_Y + Math.min(1, Math.max(0, value)) * HEIGHT;
     },
     spawn,
+    pulse,
     pause() {
       if (!running) return;
       running = false;
@@ -454,6 +498,8 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
       lineMat.dispose();
       ptsGeo.dispose();
       ptsMat.dispose();
+      ringGeo.dispose();
+      rings.forEach((r) => r.mat.dispose());
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

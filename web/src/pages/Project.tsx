@@ -27,7 +27,7 @@ import { useCopy, useDocumentTitle } from '../lib/hooks';
 import { whenIdle } from '../lib/idle';
 import { SceneBackdrop } from '../scene/SceneBackdrop';
 import { prefersReducedMotion } from '../scene/quality';
-import { useMetrics, useProject, useSync } from '../lib/queries';
+import { useMetrics, useProject, useSnapshots, useSync } from '../lib/queries';
 import { CohortPanel, ContractsPanel, MethodsPanel, MilestonesPanel, SealsPanel, SignalPanel } from './ProjectSections';
 import s from './Project.module.css';
 
@@ -355,11 +355,12 @@ export default function Project() {
     );
   }
 
-  // The Line behind the header: this project's Verum score (§7.4).
+  // The Line behind the header: this project's Verum score (§7.4); its Seals send the pulse.
+  const seals = useSnapshots(slug).data?.data;
   const score = p?.stats?.verum_score;
   return (
     <div className="page">
-      <SceneBackdrop variant="project" line={score === null || score === undefined ? null : score / 100} />
+      <SceneBackdrop variant="project" line={score === null || score === undefined ? null : score / 100} seals={seals} />
       {p ? (
         <>
           {registeredTx && !p.claimed && <Registered tx={registeredTx} />}

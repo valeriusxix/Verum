@@ -11,6 +11,7 @@ import { migrate } from './db/migrate';
 import { logger } from './log';
 import { syncPrices } from './prices';
 import { syncChainActivity } from './activity';
+import { attest, attesterMatches } from './attester';
 import { syncPulse } from './pulse';
 import { releaseForeignClaims, syncRegistry } from './registry/listener';
 import { rollupAll } from './rollup';
@@ -20,7 +21,7 @@ const log = logger('worker');
 const once = process.argv.includes('--once');
 
 const main = async () => {
-  const { env, sql, api, rpc, deps, registryDeps } = createContext();
+  const { env, sql, api, rpc, deps, registryDeps, attesterDeps } = createContext();
   const { chain, explorer } = NETWORKS[env.VERUM_NETWORK];
   log.info('starting', {
     chain: chain.id,
@@ -51,6 +52,26 @@ const main = async () => {
   else log.warn('no registry for this network: registrations are not read');
   await listen();
 
+  // Attester (§6): only if a key is set and it IS the registry's attester (else every call reverts).
+  let attester = attesterDeps;
+  if (attester) {
+    const ok = await attesterMatches(attester).catch((err) => {
+      log.error('attester check failed', { error: err instanceof Error ? err.message : String(err) });
+      return false;
+    });
+    if (!ok) {
+      log.warn('ATTESTER_PK is not the registry attester: Seals and milestone marks are off', {
+        key: attester.wallet.account!.address,
+        registry: `${attester.registry.network}:${attester.registry.address}`,
+      });
+      attester = null;
+    } else {
+      log.info('attester on', { address: attester.wallet.account!.address, registry: attester.registry.network });
+    }
+  } else {
+    log.warn('no ATTESTER_PK: Seals and milestone marks are off');
+  }
+
   let rolling = false;
   const rollup = async () => {
     if (rolling) return;
@@ -66,6 +87,12 @@ const main = async () => {
       await syncChainActivity({ sql, api, log: logger('activity') }).catch((err) =>
         log.error('chain activity failed', { error: err instanceof Error ? err.message : String(err) }),
       );
+      // After the rollup, so a day's numbers are final before they're sealed (daily, from 00:05 UTC).
+      if (attester) {
+        await attest(attester).catch((err) =>
+          log.error('attester pass failed', { error: err instanceof Error ? err.message : String(err) }),
+        );
+      }
     } finally {
       rolling = false;
     }

@@ -3,7 +3,7 @@
  * at build time (web/vite.config.ts) from GET /v1/chain/activity, or from the committed seed
  * (web/scene-seed.json) when the API isn't reachable during the build. Ridge lines are drawn back
  * to front, each filled with the page colour so nearer ridges hide farther ones. Ash lines, peaks
- * in verdigris, one aurum Line at the 90-day real-activity share. No randomness: same data, same
+ * in verdigris, one wine Line at the 90-day real-activity share. No randomness: same data, same
  * image.
  */
 import { terrainHeights } from './terrain';
@@ -12,10 +12,10 @@ const W = 1600;
 const H = 700;
 const COLS = 90;
 const ROWS = 40;
-const NOX = '#08090B';
-const ASH = '#858A90';
+const NOX = '#050505';
+const ASH = '#8A8486';
 const VERDIGRIS = '#4FD6B0';
-const AURUM = '#E8B04A';
+const WINE = '#E0234E';
 
 const f = (n: number) => String(Math.round(n));
 
@@ -52,7 +52,7 @@ export const renderFallbackSvg = (real: readonly number[], share: number | null)
   }
   if (share !== null && Number.isFinite(share)) {
     const y = 660 - Math.min(1, Math.max(0, share)) * 280;
-    parts.push(`<line x1="80" x2="${W - 80}" y1="${f(y)}" y2="${f(y)}" stroke="${AURUM}" stroke-opacity="0.8" stroke-width="1"/>`);
+    parts.push(`<line x1="80" x2="${W - 80}" y1="${f(y)}" y2="${f(y)}" stroke="${WINE}" stroke-opacity="0.8" stroke-width="1"/>`);
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice">${parts.join('')}</svg>\n`;
 };

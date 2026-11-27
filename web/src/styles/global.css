@@ -33,7 +33,7 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background-image: radial-gradient(rgba(236, 230, 218, 0.06) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(243, 236, 236, 0.06) 1px, transparent 1px);
   background-size: 8px 8px;
   mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.5) 60%, rgba(0, 0, 0, 0.25) 100%);
   /* Landing parallax (§7.5): the grid moves at 0.5 of scroll, max 40 px; set by motion/landing.ts. */
@@ -130,9 +130,9 @@ samp {
   color: var(--marble);
 }
 
-/* Focus rings in aurum (§7.7). */
+/* Focus rings in wine (§7.7; palette 27 Nov). */
 :focus-visible {
-  outline: 2px solid var(--aurum);
+  outline: 2px solid var(--wine);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -178,10 +178,10 @@ samp {
   color: var(--ash);
 }
 .noise {
-  color: var(--cinnabar);
+  color: var(--amber);
 }
 .sealed {
-  color: var(--aurum);
+  color: var(--wine);
 }
 
 .page {
@@ -195,7 +195,7 @@ samp {
  * Glass panel (§7.3). At most 6 blurred panels on screen; tables and long lists use solid --slab.
  */
 .glass {
-  background: rgb(18 20 23 / 0.55);
+  background: rgb(15 13 14 / 0.55);
   backdrop-filter: blur(14px) saturate(120%);
   -webkit-backdrop-filter: blur(14px) saturate(120%);
   border: 1px solid var(--hairline);
@@ -241,22 +241,22 @@ samp {
   transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
 }
 .btn:hover {
-  border-color: rgba(236, 230, 218, 0.32);
+  border-color: rgba(243, 236, 236, 0.32);
   background: var(--slab-raised);
 }
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-/* Primary CTA in aurum (gold appears in at most two places per screen). */
+/* Primary CTA in wine (wine appears in at most two places per screen). White text: 4.6:1 on #E0234E. */
 .btn-primary {
-  background: var(--aurum);
-  border-color: var(--aurum);
-  color: var(--nox);
+  background: var(--wine);
+  border-color: var(--wine);
+  color: #fff;
 }
 .btn-primary:hover {
-  background: #f0bd5e;
-  border-color: #f0bd5e;
+  background: #EE3E64;
+  border-color: #EE3E64;
 }
 .btn-ghost {
   background: transparent;
@@ -296,12 +296,12 @@ samp {
   color: var(--verdigris);
 }
 .chip-noise {
-  border-color: rgba(200, 85, 61, 0.45);
-  color: var(--cinnabar);
+  border-color: rgba(242, 169, 59, 0.45);
+  color: var(--amber);
 }
 .chip-sealed {
-  border-color: rgba(232, 176, 74, 0.45);
-  color: var(--aurum);
+  border-color: rgba(224, 35, 78, 0.45);
+  color: var(--wine);
 }
 
 /* Inline text input */

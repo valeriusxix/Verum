@@ -73,6 +73,11 @@ const fakeRepo: Repo = {
     return { as_of: '2026-11-20T11:50:00.000Z', day: '2026-11-20', txs_today: 1640, system_txs_today: 550, real_share: 0.665,
       qie_usd: '0.1644', price_source: 'explorer', oracle_health: [], projects_tracked: 3, contracts_tracked: 5 };
   },
+  async latestSeals(limit) {
+    calls.push(`seals:${limit}`);
+    return [{ slug: 'qiedex', name: 'QIEDEX', period_end: '2026-11-26', metrics_hash: '0x' + '2'.repeat(64), tx_hash: '0x' + '3'.repeat(64),
+      organic_wallets: 5, raw_wallets: 6, tx_count: 9 }];
+  },
   async activity() {
     return { days: [{ day: '2026-11-19', total_txs: 1772, system_txs: 560, real_txs: 1212 }],
       system_addresses: ['0x725ccc2c1c86c9bc31a90020128d99ff8d351aa0'], bot_wallets: [] };
@@ -305,4 +310,13 @@ test('chain activity: real = total - system, served with the noise addresses', a
   assert.equal(res.status, 200);
   assert.deepEqual(json.data.days[0], { day: '2026-11-19', total_txs: 1772, system_txs: 560, real_txs: 1212 });
   assert.deepEqual(json.data.system_addresses, ['0x725ccc2c1c86c9bc31a90020128d99ff8d351aa0']);
+});
+
+test('latest seals: limit validated (default 12, max 50)', async () => {
+  const a = app();
+  const r = await get(a, '/v1/seals/latest');
+  assert.equal(r.res.status, 200);
+  assert.equal(r.json.data[0].slug, 'qiedex');
+  assert.ok(calls.includes('seals:12'));
+  assert.equal((await get(a, '/v1/seals/latest?limit=51')).res.status, 400);
 });

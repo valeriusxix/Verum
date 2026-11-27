@@ -32,6 +32,7 @@ const ENDPOINTS: [string, string][] = [
   ['GET /v1/projects/:slug/ownership-message?contract=', 'The exact EIP-191 text a contract’s creator signs to prove it belongs to the project.'],
   ['POST /v1/ownership-proofs', 'Body `{slug, contract, signature}`. Verified against the creator; never cached; 10 per minute per IP.'],
   ['GET /v1/chain/pulse', 'Today’s chain txs, real-activity share, QIE price and source, all 7 oracle feeds with age.'],
+  ['GET /v1/seals/latest?limit=12', 'Newest on-chain Seals across all projects (max 50): date, hash, Seal tx, Verum/Recorded wallets and txs.'],
   ['GET /v1/chain/activity', 'Last 90 complete days of chain txs: total, known system (oracle bot) and real; plus bot-flagged wallets.'],
   ['GET /badge/:slug.svg?metric=', 'README badge (SVG, cached 10 min).'],
 ];

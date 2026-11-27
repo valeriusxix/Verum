@@ -54,5 +54,9 @@ export const useSync = (slug: string, enabled: boolean) =>
     refetchInterval: (q) => (q.state.data?.data.status === 'synced' ? false : 5_000),
   });
 
+/** Newest on-chain Seals across projects (landing + the scene's Seal pulse). */
+export const useLatestSeals = (limit = 6) =>
+  useQuery({ queryKey: ['seals-latest', limit], queryFn: ({ signal }) => api.latestSeals(limit, signal), refetchInterval: 60_000 });
+
 export const usePulse = () =>
   useQuery({ queryKey: ['pulse'], queryFn: ({ signal }) => api.pulse(signal), refetchInterval: 60_000 });

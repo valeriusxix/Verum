@@ -92,9 +92,9 @@
 
 .error {
   padding: 12px 14px;
-  border: 1px solid rgba(200, 85, 61, 0.35);
+  border: 1px solid rgba(242, 169, 59, 0.35);
   border-radius: 10px;
-  background: var(--cinnabar-wash);
+  background: var(--amber-wash);
   color: var(--marble);
   font-size: var(--t-14);
 }
@@ -106,7 +106,7 @@
 }
 
 .stamp {
-  color: var(--aurum);
+  color: var(--wine);
   flex: none;
 }
 .stampDate {

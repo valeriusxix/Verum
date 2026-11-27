@@ -275,7 +275,7 @@
 
 .clock {
   font-size: var(--t-12);
-  color: var(--aurum);
+  color: var(--wine);
 }
 .msList {
   display: grid;
@@ -299,7 +299,7 @@
 }
 .msFill {
   height: 100%;
-  background: var(--aurum);
+  background: var(--wine);
 }
 .msFoot {
   font-size: var(--t-12);

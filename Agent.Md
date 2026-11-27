@@ -431,6 +431,19 @@ The theme comes from the name: a precision instrument built from Roman materials
 | `--cinnabar` | `#C8553D` | Roman red pigment | flagged / bot / error |
 | `--hairline` | `rgba(236,230,218,0.08)` | — | 1px borders |
 
+**Palette changed by the owner, 27 Nov (as built).** Black plus a bright wine. Wine takes gold's role, and amber takes cinnabar's, so red never means two things:
+| Token | Hex | Use |
+|---|---|---|
+| `--nox` | `#050505` | page background |
+| `--basalt` / `--slab` | `#0F0D0E` / `#171314` | panels, inputs, tables |
+| `--marble` | `#F3ECEC` | primary text |
+| `--ash` | `#8A8486` | recorded/raw, secondary text |
+| `--verdigris` | `#4FD6B0` | Verum (organic) data (unchanged) |
+| `--wine` (`--wine-deep` `#8E1530`) | `#E0234E` | Seals, milestones, primary CTA (white text, 4.6:1), focus rings, the scene's Line |
+| `--amber` | `#F2A93B` | flagged / bot / error |
+
+Meaning: **verdigris = real, ash = recorded, amber = noise, wine = proven on-chain.** Wine keeps the ≤ 2 places per screen rule. Where this section and §7.4 say gold/aurum or cinnabar, read wine and amber.
+
 Color meaning is fixed: **verdigris = real, ash = recorded/raw, cinnabar = noise, gold = proven on-chain.** Never use them decoratively. No purple, no gradient text, no emoji labels. Gold appears in at most two places per screen.
 
 **Engraved details** (sparingly; these carry the identity):
@@ -553,9 +566,30 @@ Static page listing endpoints, metric definitions, the Verum score formula and t
   - Counts only calls *into* the address. Never labels anything Verum/organic. Windows that reach past the 10k cap show "≥".
 - **Explorer quirk (21 Nov):** `/api/v2/addresses/X/counters` can trail `txlist` (QUSDC: 357 vs 359 calls), so Peek attributes the all-time count to the explorer.
 
+**As built (Day 9, 27 Nov): mainnet registry, attester, pre-index, palette.**
+- **Mainnet deploy:** `VerumRegistry` at `0xF5B151fCcf3C4b79345643f634f29A584d461390`, tx `0xe0ba5dd6…cd0c9`, block 12,205,932 (08:25 UTC), verified on mainnet.qie.digital. Admin and attester were read back from chain and match. The address equals the testnet one (same deployer, same nonce), so code always pairs it with a network (`registry_cursor` is keyed by both). `REGISTRY_NETWORK` = mainnet.
+
+Owner decisions, 27 Nov: the wine/black palette (§7.3), `GET /v1/seals/latest`, one pre-indexed page per creator, and the first Seal for 26 Nov right after the mainnet deploy.
+- **Attester** (`worker/src/attester.ts`): runs at the end of every 10-min rollup pass when `ATTESTER_PK` is set and equals the registry's `attester()` (checked at startup; on a mismatch it logs and stays off).
+  - **Which day:** from 00:05 UTC it seals yesterday; before that, the day before. One Seal per project per day.
+  - **Who:** claimed projects on the registry network with an on-chain id. It skips a day already in `snapshots` or ≤ the contract's `lastPeriodEnd`.
+  - **Final numbers only:** every contract must be synced past the day's last block (explorer `getblocknobytime`, closest before); then the project is rolled up again before hashing.
+  - **Payload v1** (`sealPayload` in `packages/shared/snapshot.ts`): `{v, project, project_id, period_end, daily_metrics, cohort}`. `daily_metrics` is that day's `daily_metrics` row; `cohort` is that day's cohort row or null. `metricsHash = keccak256(canonicalJson(payload))`. The organic/raw/tx counts sent on-chain are the same row's values, so the Seals table rule from Day 8 holds.
+  - **Order:** snapshot row inserted, `snapshot()` simulated then sent, receipt awaited, `tx_hash` stored. A failed tx leaves the row without a hash, and the next pass retries it.
+  - **Milestones:** `markMilestone` when the `project_stats` value reaches the target inside the 90-day window. D7 retention waits while the score is provisional.
+  - **Gas:** it refuses to run on a 0 balance and warns below `ATTESTER_MIN_BALANCE_QIE`.
+- **`GET /v1/seals/latest?limit=1–50`** (default 12): Seals with a tx hash across all projects, newest first, with that day's Verum/Recorded wallets and txs. The landing's Sealed section lists them (refetch 60 s). The scene pulses a wine ring once per new Seal, plus once on load if the newest Seal covers yesterday or today.
+- **Pre-index** (`pnpm --filter @verum/worker preindex [--dry-run]`; `worker/src/preindex.ts`):
+  - Reads every verified contract (206 on 27 Nov). Skips tracked, system (§4.5) and oracle contracts.
+  - Looks up creator and tx count for each. A proxy takes its implementation's name.
+  - Groups by creator. Each page is named after the busiest contract that has a real name: generic names (WQIE, ERC1967Proxy, Multicall, Safe libraries…) are a last resort.
+  - A contract with no known creator gets its own page. A creator who already has an unclaimed page joins it.
+  - Slugs follow §5.2, with `-2`, `-3` on a collision. Dry run, 27 Nov: 197 new contracts, ~57 pages.
+- **Seal-day dependency:** a pre-indexed page has no on-chain id, so it can't be sealed until it is claimed. The first Seal needs at least one mainnet registration (`/p/verum`).
+
 ### 7.7 Accessibility
 - WCAG AA contrast against `--nox` (check `--ash` on glass; bump if needed).
-- Keyboard: the omnibox is the first tab stop; every chart has a "View as table" toggle; focus rings in `--aurum`.
+- Keyboard: the omnibox is the first tab stop; every chart has a "View as table" toggle; focus rings in `--aurum` (`--wine` since 27 Nov).
 - Canvas is `aria-hidden`; all data shown in WebGL also exists in DOM text.
 
 ---

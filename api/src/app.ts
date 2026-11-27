@@ -12,6 +12,7 @@ import {
   badgeQuerySchema,
   contractParamSchema,
   flagsQuerySchema,
+  latestSealsQuerySchema,
   ownershipProofInputSchema,
   ownershipProofMessage,
   QIE_MAINNET_ID,
@@ -154,6 +155,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
         'POST /v1/ownership-proofs {slug, contract, signature}',
         'GET /v1/chain/pulse',
         'GET /v1/chain/activity',
+        'GET /v1/seals/latest?limit=12',
         'GET /badge/:slug.svg?metric=organic_wau|organic_mau|verum_score|cumulative_wallets|tx_count_30d|usd_volume_30d|d7_retention',
       ],
     }),
@@ -300,6 +302,11 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   });
 
   app.get('/v1/chain/activity', async (c) => ok(c, await repo.activity()));
+
+  app.get('/v1/seals/latest', async (c) => {
+    const { limit } = parse(latestSealsQuerySchema, c.req.query());
+    return ok(c, await repo.latestSeals(limit));
+  });
 
   app.get('/badge/:file', async (c) => {
     const m = /^(.+)\.svg$/.exec(c.req.param('file'));

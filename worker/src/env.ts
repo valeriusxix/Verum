@@ -20,6 +20,18 @@ const envSchema = z.object({
     .optional()
     .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined))
     .refine((s) => s === undefined || /^0x[0-9a-fA-F]{40}$/.test(s), 'REGISTRY_ADDRESS must be a 0x address'),
+  /** Attester key (§6). Empty = no Seals or milestone marks are sent. Never logged. */
+  ATTESTER_PK: z
+    .string()
+    .optional()
+    .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined))
+    .refine((s) => s === undefined || /^(0x)?[0-9a-fA-F]{64}$/.test(s), 'ATTESTER_PK must be a 32-byte hex private key'),
+  /** Warn when the attester balance drops below this many QIE. */
+  ATTESTER_MIN_BALANCE_QIE: z
+    .string()
+    .optional()
+    .transform((s) => (s && s.trim() !== '' ? Number(s) : undefined))
+    .refine((n) => n === undefined || (Number.isFinite(n) && n >= 0), 'ATTESTER_MIN_BALANCE_QIE must be a number'),
 });
 
 export type Env = z.infer<typeof envSchema>;
