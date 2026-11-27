@@ -1,0 +1,31 @@
+# Render Blueprint (§3): ONE always-on Node service runs the API and the worker (scripts/start.sh).
+# Not the free plan: a free service sleeps after 15 min idle, and the worker (sync every 2 min,
+# daily Seals at 00:05 UTC) would sleep with it. Frankfurt: closest to Supabase eu-west-1.
+# Secrets (sync: false) are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: verum-api
+    runtime: node
+    plan: starter
+    region: frankfurt
+    branch: main
+    # Node 26 ships without corepack, so pnpm comes through npx at the version used locally.
+    buildCommand: npx --yes pnpm@12.18.0 install --frozen-lockfile
+    startCommand: bash scripts/start.sh
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "26"
+      - key: VERUM_NETWORK
+        value: mainnet
+      - key: REGISTRY_NETWORK
+        value: mainnet
+      - key: LOG_LEVEL
+        value: info
+      - key: ATTESTER_MIN_BALANCE_QIE
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: ATTESTER_PK
+        sync: false
