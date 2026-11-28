@@ -258,7 +258,34 @@ export const markMilestones = async (d: AttesterDeps, nowMs = Date.now()) => {
 
 // ---------------------------------------------------------------- one pass
 
+/** Postgres advisory-lock key for the attester ("VRMA"). */
+const ATTESTER_LOCK = 0x56524d41;
+
+/**
+ * One attester at a time across processes. Hosts briefly run the old and the new deployment side
+ * by side (Railway overlaps them on every redeploy); two attesters would both send the same Seal,
+ * and the second tx would revert on `periodEnd > lastPeriodEnd` after paying gas. The lock is
+ * session-level on a reserved connection, so a crashed process releases it with its connection.
+ */
 export const attest = async (d: AttesterDeps, nowMs = Date.now()) => {
+  const conn = await d.sql.reserve();
+  try {
+    const [row] = await conn<{ ok: boolean }[]>`select pg_try_advisory_lock(${ATTESTER_LOCK}) as ok`;
+    if (!row?.ok) {
+      d.log.info('another attester holds the lock: skipping this pass');
+      return { sealed: 0, marked: 0 };
+    }
+    try {
+      return await attestLocked(d, nowMs);
+    } finally {
+      await conn`select pg_advisory_unlock(${ATTESTER_LOCK})`;
+    }
+  } finally {
+    conn.release();
+  }
+};
+
+const attestLocked = async (d: AttesterDeps, nowMs: number) => {
   const address = d.wallet.account!.address;
   const balance = await d.publicClient.getBalance({ address });
   if (balance === 0n) {

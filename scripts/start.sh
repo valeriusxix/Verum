@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Render start command (§3: "api + worker as one Node service"). Runs both processes; if either
-# exits, the other is stopped and the service exits, so Render restarts the whole thing.
-# Env comes from the Render dashboard (no .env on the server). Run from the repo root.
+# Railway start command (§3: "api + worker as one Node service"; see railway.json). Runs both
+# processes; if either exits, the other is stopped and the service exits, so Railway restarts it.
+# Env comes from the Railway service variables (no .env on the server). Run from the repo root.
 set -u
 cd "$(dirname "$0")/.."
 

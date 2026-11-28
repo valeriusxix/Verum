@@ -585,6 +585,11 @@ Owner decisions, 27 Nov: the wine/black palette (§7.3), `GET /v1/seals/latest`,
   - Groups by creator. Each page is named after the busiest contract that has a real name: generic names (WQIE, ERC1967Proxy, Multicall, Safe libraries…) are a last resort.
   - A contract with no known creator gets its own page. A creator who already has an unclaimed page joins it.
   - Slugs follow §5.2, with `-2`, `-3` on a collision. Dry run, 27 Nov: 197 new contracts, ~57 pages.
+- **Hosting (owner, 28 Nov): web on Vercel, api + worker as one Railway service** (§3).
+  - `railway.json` (Railpack, health check `/health`, restart on failure) runs `scripts/start.sh`. That script starts both processes; if either exits, the other is stopped so Railway restarts the service.
+  - Node 26 (`.node-version`) and pnpm 12.18.0 (`packageManager`). `tsx` is a runtime dependency, because the services run TypeScript directly.
+  - `web/vercel.json` sets Root Directory `web` with SPA rewrites.
+  - Railway briefly runs the old and new deployment side by side, so the attester takes a Postgres advisory lock: one attester at a time, never a double Seal tx.
 - **Seal-day dependency:** a pre-indexed page has no on-chain id, so it can't be sealed until it is claimed. The first Seal needs at least one mainnet registration (`/p/verum`).
 
 ### 7.7 Accessibility

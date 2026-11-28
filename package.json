@@ -7,6 +7,7 @@
   "engines": {
     "node": ">=20"
   },
+  "packageManager": "pnpm@12.18.0",
   "scripts": {
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r --if-present test && pnpm contracts:test",
@@ -17,9 +18,11 @@
     "contracts:test": "forge test --root contracts",
     "abi": "forge build --root contracts && node scripts/export-abi.mjs"
   },
+  "dependencies": {
+    "tsx": "^4.23.15"
+  },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }
 }
