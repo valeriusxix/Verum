@@ -670,7 +670,7 @@ Commit at least daily with real messages. The rules ban recycled code and "AI-ge
 
 ## 11. Submission checklist
 - [ ] Public GitHub repo (monorepo), clear README with architecture diagram and metric definitions
-- [ ] Live URL (Vercel) + API URL
+- [x] Live URL (Vercel) + API URL: https://verum-navy.vercel.app · https://verum.up.railway.app (28 Nov)
 - [ ] `VerumRegistry` mainnet address, **verified** on mainnet.qie.digital
 - [ ] Track: **Developer Infrastructure & Tooling**
 - [ ] Demo video: problem (screenshots of traction) → paste address → organic vs raw → claim → milestone → on-chain snapshot recompute ✓

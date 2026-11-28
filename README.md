@@ -10,6 +10,8 @@ contract on QIE mainnet.
 
 > QIE Blockchain Hackathon 3.0 (Mainnet Edition) · Track 5: Developer Infrastructure & Tooling
 
+**Live:** [verum-navy.vercel.app](https://verum-navy.vercel.app) · API [verum.up.railway.app](https://verum.up.railway.app/v1/chain/pulse)
+
 **Status:** Day 9. Indexer, metrics, public API, the web app (landing with the live WebGL scene, leaderboard,
 dashboard, peek, API docs, register/claim) and the attester (daily Seals, milestone marks) run against QIE mainnet data.
 `VerumRegistry` is live and verified on QIE mainnet at `0xF5B151fCcf3C4b79345643f634f29A584d461390` (deployed 27 Nov,
@@ -18,7 +20,7 @@ block 12,205,932). Registrations, Seals and milestones go there.
 | Network | VerumRegistry |
 |---|---|
 | Testnet (1983) | [`0xF5B151fCcf3C4b79345643f634f29A584d461390`](https://testnet.qie.digital/address/0xF5B151fCcf3C4b79345643f634f29A584d461390) (verified) |
-| Mainnet (1990) | _TBD_ |
+| Mainnet (1990) | [`0xF5B151fCcf3C4b79345643f634f29A584d461390`](https://mainnet.qie.digital/address/0xF5B151fCcf3C4b79345643f634f29A584d461390) (verified) |
 
 ---
 
@@ -160,7 +162,7 @@ against real mainnet data, with expected values from independent SQL (`worker/te
 
 ## Public API
 
-JSON, CORS open, read-only, every response `{data, meta:{generated_at, price_source}}`. Errors are
+Base URL `https://verum.up.railway.app`. JSON, CORS open, read-only, every response `{data, meta:{generated_at, price_source}}`. Errors are
 `{error:{code, message}}`. The API only reads Postgres; the worker computes every number.
 
 | Endpoint | |
@@ -212,7 +214,7 @@ and lazy.
 ### README badge
 
 ```md
-[![Verum WAU](https://<api-host>/badge/<slug>.svg)](https://<web-host>/p/<slug>)
+[![Verum WAU](https://verum.up.railway.app/badge/<slug>.svg)](https://verum-navy.vercel.app/p/<slug>)
 ```
 
 `?metric=` takes `organic_wau` (default), `organic_mau`, `verum_score`, `cumulative_wallets`, `tx_count_30d`,
