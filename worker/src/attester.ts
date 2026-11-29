@@ -39,7 +39,7 @@ import {
   type SealDaily,
 } from '@verum/shared';
 import { z } from 'zod';
-import { formatEther, parseEther, type Hex, type PublicClient, type WalletClient } from 'viem';
+import { encodeFunctionData, formatEther, hexToBigInt, parseEther, type Hex, type PublicClient, type WalletClient } from 'viem';
 import type { Sql } from './db';
 import type { ExplorerApi } from './explorer/api';
 import type { Logger } from './log';
@@ -57,7 +57,7 @@ export interface AttesterDeps {
   log: Logger;
   registry: { network: QieNetwork; address: Hex };
   /** Registry-network clients. */
-  publicClient: Pick<PublicClient, 'readContract' | 'simulateContract' | 'waitForTransactionReceipt' | 'getBalance'>;
+  publicClient: Pick<PublicClient, 'readContract' | 'simulateContract' | 'waitForTransactionReceipt' | 'getBalance' | 'request'>;
   wallet: WalletClient;
   /** Warn below this balance (QIE). */
   minBalanceQie: number | null;
@@ -67,6 +67,42 @@ export interface AttesterDeps {
 export const sealableDay = (nowMs: number): number => {
   const today = dayIndex(nowMs);
   return nowMs >= today * DAY_MS + SEAL_AFTER_MS ? today - 1 : today - 2;
+};
+
+/** Gas headroom over eth_estimateGas (1.25×). */
+export const withGasHeadroom = (estimate: bigint): bigint => (estimate * 5n) / 4n;
+
+/** After this many reverted txs the attester stops sending until the process restarts. */
+export const MAX_REVERTS = 3;
+let reverts = 0;
+
+type AttesterCall =
+  | { functionName: 'snapshot'; args: readonly [bigint, bigint, Hex, number, number, number] }
+  | { functionName: 'markMilestone'; args: readonly [bigint, number, bigint] };
+
+/**
+ * Simulate, then send with an explicit gas limit from eth_estimateGas, then wait for the receipt.
+ *
+ * Found 29 Nov: QIE mainnet nodes answer eth_fillTransaction (which viem uses to prepare a
+ * local-key tx, and inside estimateContractGas) with gas 22,300, while eth_estimateGas says ~52.6k
+ * for a Seal. Every Seal ran out of gas (96 reverted txs). So the limit is always set by us, and
+ * the raw RPC method is called so no viem helper can route it through eth_fillTransaction.
+ */
+const sendRegistryTx = async (d: AttesterDeps, call: AttesterCall): Promise<Hex> => {
+  if (reverts >= MAX_REVERTS) throw new Error(`attester stopped after ${reverts} reverted txs`);
+  const account = d.wallet.account!;
+  await d.publicClient.simulateContract({ account, address: d.registry.address, abi: verumRegistryAbi, ...call } as never);
+  const data = encodeFunctionData({ abi: verumRegistryAbi, ...call } as never);
+  const estimate = hexToBigInt(
+    await d.publicClient.request({ method: 'eth_estimateGas', params: [{ from: account.address, to: d.registry.address, data }] }),
+  );
+  const tx = await d.wallet.sendTransaction({ account, chain: d.wallet.chain, to: d.registry.address, data, gas: withGasHeadroom(estimate) });
+  const receipt = await d.publicClient.waitForTransactionReceipt({ hash: tx, timeout: 180_000 });
+  if (receipt.status !== 'success') {
+    reverts++;
+    throw new Error(`${call.functionName} tx reverted (${reverts}/${MAX_REVERTS}): ${tx}, gas used ${receipt.gasUsed}`);
+  }
+  return tx;
 };
 
 /** Milestone deadline: the clock starts on the winners' date (§5.5). Pure. */
@@ -185,16 +221,10 @@ export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {
         on conflict (project_id, period_end) do update set metrics_hash = excluded.metrics_hash, payload = excluded.payload
         where snapshots.tx_hash is null`;
 
-      const { request } = await d.publicClient.simulateContract({
-        account: d.wallet.account!,
-        address: d.registry.address,
-        abi: verumRegistryAbi,
+      const tx = await sendRegistryTx(d, {
         functionName: 'snapshot',
         args: [id, periodEnd, hash, daily.organic_dau, daily.raw_dau, daily.tx_count],
       });
-      const tx = await d.wallet.writeContract(request as never);
-      const receipt = await d.publicClient.waitForTransactionReceipt({ hash: tx, timeout: 180_000 });
-      if (receipt.status !== 'success') throw new Error(`snapshot tx reverted: ${tx}`);
       await d.sql`update snapshots set tx_hash = ${tx.toLowerCase()} where project_id = ${p.id} and period_end = ${dayStr}`;
       sealed++;
       d.log.info('sealed', { slug: p.slug, day: dayStr, hash, tx, organic: daily.organic_dau, raw: daily.raw_dau, txs: daily.tx_count });
@@ -234,16 +264,7 @@ export const markMilestones = async (d: AttesterDeps, nowMs = Date.now()) => {
     }
     if (value < target) continue;
     try {
-      const { request } = await d.publicClient.simulateContract({
-        account: d.wallet.account!,
-        address: d.registry.address,
-        abi: verumRegistryAbi,
-        functionName: 'markMilestone',
-        args: [BigInt(m.onchain_id), m.idx, value],
-      });
-      const tx = await d.wallet.writeContract(request as never);
-      const receipt = await d.publicClient.waitForTransactionReceipt({ hash: tx, timeout: 180_000 });
-      if (receipt.status !== 'success') throw new Error(`markMilestone reverted: ${tx}`);
+      const tx = await sendRegistryTx(d, { functionName: 'markMilestone', args: [BigInt(m.onchain_id), m.idx, value] });
       await d.sql`
         update milestones set reached_at = now(), reached_tx = ${tx.toLowerCase()}
         where project_id = ${m.project_id} and idx = ${m.idx} and reached_at is null`;
@@ -287,6 +308,10 @@ export const attest = async (d: AttesterDeps, nowMs = Date.now()) => {
 
 const attestLocked = async (d: AttesterDeps, nowMs: number) => {
   const address = d.wallet.account!.address;
+  if (reverts >= MAX_REVERTS) {
+    d.log.error('attester stopped: too many reverted txs; fix the cause and restart the worker', { reverts });
+    return { sealed: 0, marked: 0 };
+  }
   const balance = await d.publicClient.getBalance({ address });
   if (balance === 0n) {
     d.log.error('attester has no QIE for gas: nothing sent', { address });

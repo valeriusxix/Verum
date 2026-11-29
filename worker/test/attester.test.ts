@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { milestoneOpen, sealableDay } from '../src/attester';
+import { milestoneOpen, sealableDay, withGasHeadroom } from '../src/attester';
 import { DAY_MS, dayIndex } from '../src/metrics/model';
 
 test('attester seals the day that ended, from 00:05 UTC', () => {
@@ -15,4 +15,9 @@ test('milestones can be marked until winners date + window', () => {
   assert.equal(milestoneOpen(Date.parse('2026-11-27T12:00:00Z'), 90), true);
   assert.equal(milestoneOpen(end - 1, 90), true);
   assert.equal(milestoneOpen(end, 90), false);
+});
+
+test('gas headroom: 1.25x the eth_estimateGas answer (a Seal is ~52.6k on QIE mainnet)', () => {
+  assert.equal(withGasHeadroom(52_632n), 65_790n);
+  assert.ok(withGasHeadroom(52_632n) > 22_300n, 'never the 22,300 eth_fillTransaction answer');
 });

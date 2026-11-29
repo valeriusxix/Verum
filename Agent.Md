@@ -590,6 +590,7 @@ Owner decisions, 27 Nov: the wine/black palette (§7.3), `GET /v1/seals/latest`,
   - Node 26 (`.node-version`) and pnpm 12.18.0 (`packageManager`). `tsx` is a runtime dependency, because the services run TypeScript directly.
   - `web/vercel.json` sets Root Directory `web` with SPA rewrites.
   - Railway briefly runs the old and new deployment side by side, so the attester takes a Postgres advisory lock: one attester at a time, never a double Seal tx.
+- **Gas bug found 29 Nov:** QIE mainnet nodes answer `eth_fillTransaction`, which viem uses to prepare a local-key tx and inside `estimateContractGas`, with gas 22,300. `eth_estimateGas` says ~52.6k for a Seal. The first 96 Seal txs (28–29 Nov) ran out of gas and reverted, at ~0.000025 QIE each. The attester now always sets the limit itself: raw `eth_estimateGas` × 1.25. It also stops sending after 3 reverted txs until restart. Those failed txs stay on-chain in the registry's Recorded tx count.
 - **Seal-day dependency:** a pre-indexed page has no on-chain id, so it can't be sealed until it is claimed. The first Seal needs at least one mainnet registration (`/p/verum`).
 
 ### 7.7 Accessibility
