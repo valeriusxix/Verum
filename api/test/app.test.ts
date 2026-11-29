@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-11-20T12:00:00Z');
 
 const stats = (over: Partial<ProjectStatsDto> = {}): ProjectStatsDto => ({
   as_of: '2026-11-20T11:50:00.000Z', raw_dau: 6, organic_dau: 6, raw_wau: 17, organic_wau: 17, raw_mau: 35, organic_mau: 35,
-  growth_7d: -0.15, cumulative_wallets: 282, cumulative_organic: 251, tx_count_30d: 2406, success_rate_30d: 0.998,
+  growth_7d: -0.15, cumulative_wallets: 282, cumulative_organic: 251, tx_count_30d: 2406, attester_txs: 0, success_rate_30d: 0.998,
   qie_volume_30d: '84255.3958', qusdc_volume_30d: '5258.222441', usd_volume_30d: '16022.473703', organic_share_30d: 1,
   d7_retention_30d: 0, top10_share_30d: 0.976, fresh_single_share_30d: 0.028, verum_score: 55.0452, score_provisional: false,
   flag_counts: { team: 2, bot: 10, burst: 20, fresh_single: 4 }, top_methods: [], ...over,

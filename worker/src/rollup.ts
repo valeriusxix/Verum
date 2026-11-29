@@ -3,6 +3,7 @@
  * load rows -> ProjectTx[] -> flags -> daily_metrics, cohorts, wallet_flags, project_stats,
  * written in one transaction per project so readers never see a half-updated project.
  */
+import { REGISTRY_DEPLOYMENTS } from '@verum/shared';
 import type { Address } from 'viem';
 import type { Sql } from './db';
 import type { TxRow } from './ingest/normalize';
@@ -147,9 +148,12 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const addresses = contracts.map((c) => c.address);
   // The same internal call / transfer is stored once per tracked contract: de-dupe in SQL.
   const rows = await loadRows(d, addresses);
-  const txs = buildProjectTxs(
-    rows.map((r) => ({ ...r, block: Number(r.block), nonce: r.nonce === null ? null : Number(r.nonce) })),
-    new Set(addresses),
+  const { txs, attesterTxs } = splitAttesterTxs(
+    buildProjectTxs(
+      rows.map((r) => ({ ...r, block: Number(r.block), nonce: r.nonce === null ? null : Number(r.nonce) })),
+      new Set(addresses),
+    ),
+    addresses,
   );
 
   const creators = new Map<string, string>();
@@ -164,7 +168,7 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const cohortRows = cohorts(txs, organic, nowMs);
   const summary = summarize(txs, flags, organic, cohortRows, prices, nowMs);
 
-  await withConnRetry(d, 'write', () => writeRollup(d, projectId, nowMs, lastBlock, inputsKey, daily, cohortRows, flags, summary));
+  await withConnRetry(d, 'write', () => writeRollup(d, projectId, nowMs, lastBlock, inputsKey, daily, cohortRows, flags, summary, attesterTxs));
 
   d.log.info('rollup', {
     project: project?.slug,
@@ -177,6 +181,23 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   return summary;
 };
 
+/**
+ * Registry contract -> its attester (lowercase), from the recorded deployments. On Verum's own page
+ * the attester's txs to the registry (Seals, milestone marks) are Verum's own bookkeeping, not
+ * usage (§9; owner decision 29 Nov): they are left out of every metric and counted separately.
+ */
+const ATTESTER_BY_REGISTRY: ReadonlyMap<string, string> = new Map(
+  Object.values(REGISTRY_DEPLOYMENTS).map((dep) => [dep!.address.toLowerCase(), dep!.attester.toLowerCase()]),
+);
+
+/** Splits off the attester's txs when the project tracks a registry contract. Pure. */
+export const splitAttesterTxs = <T extends { primary: string }>(txs: readonly T[], contracts: readonly string[]) => {
+  const attesters = new Set(contracts.map((c) => ATTESTER_BY_REGISTRY.get(c.toLowerCase())).filter((a): a is string => !!a));
+  if (attesters.size === 0) return { txs: [...txs], attesterTxs: 0 };
+  const kept = txs.filter((t) => !attesters.has(t.primary.toLowerCase()));
+  return { txs: kept, attesterTxs: txs.length - kept.length };
+};
+
 const writeRollup = async (
   d: RollupDeps,
   projectId: number,
@@ -187,6 +208,7 @@ const writeRollup = async (
   cohortRows: ReturnType<typeof cohorts>,
   flags: ReturnType<typeof computeFlags>,
   summary: ReturnType<typeof summarize>,
+  attesterTxs: number,
 ) => {
   await d.sql.begin(async (tx) => {
     await tx`delete from daily_metrics where project_id = ${projectId}`;
@@ -202,6 +224,7 @@ const writeRollup = async (
       last_block: lastBlock,
       inputs_key: inputsKey,
       ...summary,
+      attester_txs: attesterTxs,
       flag_counts: tx.json(summary.flag_counts),
       top_methods: tx.json(summary.top_methods),
     };

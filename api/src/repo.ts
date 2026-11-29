@@ -122,6 +122,7 @@ const statsDto = (s: Record<string, unknown>): ProjectStatsDto => ({
   cumulative_wallets: Number(s.cumulative_wallets),
   cumulative_organic: Number(s.cumulative_organic),
   tx_count_30d: Number(s.tx_count_30d),
+  attester_txs: Number(s.attester_txs ?? 0),
   success_rate_30d: num(s.success_rate_30d),
   qie_volume_30d: String(s.qie_volume_30d),
   qusdc_volume_30d: String(s.qusdc_volume_30d),
@@ -137,7 +138,7 @@ const statsDto = (s: Record<string, unknown>): ProjectStatsDto => ({
 });
 
 const STATS_COLUMNS = `s.as_of, s.raw_dau, s.organic_dau, s.raw_wau, s.organic_wau, s.raw_mau, s.organic_mau, s.growth_7d,
-  s.cumulative_wallets, s.cumulative_organic, s.tx_count_30d, s.success_rate_30d, s.qie_volume_30d::text, s.qusdc_volume_30d::text,
+  s.cumulative_wallets, s.cumulative_organic, s.tx_count_30d, s.attester_txs, s.success_rate_30d, s.qie_volume_30d::text, s.qusdc_volume_30d::text,
   s.usd_volume_30d::text, s.organic_share_30d, s.d7_retention_30d, s.top10_share_30d, s.fresh_single_share_30d, s.verum_score,
   s.score_provisional, s.flag_counts, s.top_methods`;
 

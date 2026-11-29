@@ -33,6 +33,8 @@ export interface ProjectStatsDto {
   cumulative_wallets: number;
   cumulative_organic: number;
   tx_count_30d: number;
+  /** Verum's own page only: the attester's Seal/milestone txs, all time, kept out of every metric (§9). */
+  attester_txs: number;
   success_rate_30d: number | null;
   qie_volume_30d: string;
   qusdc_volume_30d: string;

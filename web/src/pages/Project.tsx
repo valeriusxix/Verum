@@ -255,7 +255,7 @@ const KpiRow = ({ st, priceSource }: { st: ProjectStatsDto | null; priceSource: 
             </>
           }
         />
-        <Kpi label="Txs (30d)" value={fmtInt(st.tx_count_30d)} title="Distinct transaction hashes touching any of the project’s contracts, last 30 days." sub={`${fmtPct(st.success_rate_30d)} success`} />
+        <Kpi label="Txs (30d)" value={fmtInt(st.tx_count_30d)} title="Distinct transaction hashes touching any of the project’s contracts, last 30 days." sub={st.attester_txs > 0 ? `${fmtPct(st.success_rate_30d)} success · ${fmtInt(st.attester_txs)} Seal txs not counted` : `${fmtPct(st.success_rate_30d)} success`} />
         <Kpi
           label="USD volume (30d)"
           value={fmtUsd(st.usd_volume_30d)}
