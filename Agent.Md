@@ -670,13 +670,13 @@ Commit at least daily with real messages. The rules ban recycled code and "AI-ge
 ---
 
 ## 11. Submission checklist
-- [ ] Public GitHub repo (monorepo), clear README with architecture diagram and metric definitions
+- [x] Public GitHub repo (monorepo), clear README with architecture diagram and metric definitions
 - [x] Live URL (Vercel) + API URL: https://verum-navy.vercel.app · https://verum.up.railway.app (28 Nov)
-- [ ] `VerumRegistry` mainnet address, **verified** on mainnet.qie.digital
-- [ ] Track: **Developer Infrastructure & Tooling**
+- [x] `VerumRegistry` mainnet address, **verified** on mainnet.qie.digital: `0xF5B151fCcf3C4b79345643f634f29A584d461390`
+- [x] Track: **Developer Infrastructure & Tooling**
 - [ ] Demo video: problem (screenshots of traction) → paste address → organic vs raw → claim → milestone → on-chain snapshot recompute ✓
-- [ ] Traction evidence: projects claimed, registry txs, unique wallets, links to `/p/verum`
-- [ ] List of QIE components used (Wallet, Oracles, QUSDC, Explorer, + QIE ID if done)
+- [x] Traction evidence: projects claimed, registry txs, unique wallets, links to `/p/verum` (README "Traction")
+- [x] List of QIE components used (Wallet, Oracles, QUSDC, Explorer; QIE ID not done)
 
 ---
 

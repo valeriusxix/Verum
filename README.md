@@ -12,8 +12,8 @@ contract on QIE mainnet.
 
 **Live:** [verum-navy.vercel.app](https://verum-navy.vercel.app) · API [verum.up.railway.app](https://verum.up.railway.app/v1/chain/pulse)
 
-**Status:** Day 9. Indexer, metrics, public API, the web app (landing with the live WebGL scene, leaderboard,
-dashboard, peek, API docs, register/claim) and the attester (daily Seals, milestone marks) run against QIE mainnet data.
+**Status:** live on QIE mainnet. The indexer, metrics, public API, the web app (landing with the live WebGL scene,
+leaderboard, dashboard, peek, API docs, register/claim) and the attester (daily Seals, milestone marks) all run in production.
 `VerumRegistry` is live and verified on QIE mainnet at `0xF5B151fCcf3C4b79345643f634f29A584d461390` (deployed 27 Nov,
 block 12,205,932). Registrations, Seals and milestones go there.
 
@@ -32,7 +32,7 @@ block 12,205,932). Registrations, Seals and milestones go there.
             └───────────────▲──────────────────────────▲────────────────▲──────────────▲───────┘
                             │ txlist / logs / counters  │ eth_call        │ events        │ attest()
                      ┌──────┴──────────────────────────┴─────────────────┴──────┐         │
-                     │  worker (Node 20, TypeScript)                            │─────────┘
+                     │  worker (Node 26, TypeScript)                            │─────────┘
                      │  • backfill + incremental sync (cron 2 min)              │
                      │  • metrics rollups (cron 10 min)                         │
                      │  • daily snapshot attester (cron 00:05 UTC)              │
@@ -220,13 +220,28 @@ and lazy.
 `?metric=` takes `organic_wau` (default), `organic_mau`, `verum_score`, `cumulative_wallets`, `tx_count_30d`,
 `usd_volume_30d` or `d7_retention`. A provisional score is always marked "provisional".
 
+## Traction (30 Nov 2026)
+
+- **60 projects / 204 contracts** tracked: every verified QIE mainnet contract, pre-indexed as unclaimed pages grouped by creator.
+- **Claimed:** [`/p/verum`](https://verum-navy.vercel.app/p/verum), Verum's own registry, registered on mainnet in one tx with three milestones.
+- **Seals on-chain:** daily from 28 Nov (`snapshot` txs on the registry), each recomputable in the browser.
+- **Integrity:** the attester's own txs (including 98 early Seal attempts that ran out of gas; see below) are left out of Verum's metrics and shown separately on `/p/verum`.
+
+## Deployment
+
+- **Web:** Vercel (`web/vercel.json`, Root Directory `web`, env `VITE_API_URL`, `VITE_REGISTRY_NETWORK=mainnet`).
+- **API + worker:** one Railway service (`railway.json` → `scripts/start.sh` runs both; health check `/health`). Env: `DATABASE_URL`, `ATTESTER_PK`, `VERUM_NETWORK=mainnet`, `REGISTRY_NETWORK=mainnet`.
+- **Database:** Supabase Postgres (session pooler). The worker applies `worker/migrations` at startup.
+- **Gas note:** QIE mainnet nodes answer `eth_fillTransaction` with too low a gas limit (22,300 for a ~52.6k Seal). The attester therefore always sets the limit from `eth_estimateGas` × 1.25, and stops sending after 3 reverted txs.
+
 ## QIE components used
 
-- [ ] QIE Wallet: primary connect option
-- [ ] QIE Oracles: QIE/USDT for USD volume, with staleness fallback; oracle health panel
-- [ ] QUSDC: stablecoin volume per project
-- [ ] Explorer / Blockscout: verification status, creator ownership proof
-- [ ] `VerumRegistry` mainnet address: _TBD (verified on mainnet.qie.digital)_
+- [x] **QIE mainnet:** `VerumRegistry` at [`0xF5B151fCcf3C4b79345643f634f29A584d461390`](https://mainnet.qie.digital/address/0xF5B151fCcf3C4b79345643f634f29A584d461390), verified on mainnet.qie.digital. It holds registrations, contracts, milestones, Watch and the daily Seals.
+- [x] **QIE Wallet:** the first connect option, detected via EIP-6963 (`me.qiewallet`) with a `window.qie` fallback. It's used to register or claim a project in one tx, to Watch, and for creator ownership signatures.
+- [x] **QIE Oracles:** the QIE/USDT feed values native volume in USD, with an explorer-price fallback when the feed is stale. All 7 feeds are shown with their age on the landing page.
+- [x] **QUSDC:** stablecoin volume per project, added to USD volume.
+- [x] **QIE explorer (Blockscout):** the data source (txlist, internal txs, token transfers, counters, verified-contract list for pre-indexing), plus contract verification status and creator lookup for ownership proofs.
+- [ ] QIE ID: not used (no public resolver found).
 
 ## License
 
