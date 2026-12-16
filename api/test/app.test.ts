@@ -334,3 +334,9 @@ test('cache key: unknown query params are ignored and known ones sorted, so the 
   assert.equal(cacheKey('http://api.test/v1/projects?sort=growth_7d&x=2&limit=5'), '/v1/projects?limit=5&sort=growth_7d');
   assert.equal(cacheKey('http://api.test/v1/projects?limit=5&sort=growth_7d'), cacheKey('http://api.test/v1/projects?sort=growth_7d&limit=5'));
 });
+
+test('ownership: the contract\'s on-chain owner() counts like the deployer (owner decision 16 Dec)', () => {
+  assert.equal(ownershipOf('0xdeployer', '0xa', true, false, '0xa'), 'owner_verified');
+  assert.equal(ownershipOf('0xdeployer', '0xa', true, false, '0xb'), 'unverified_claim');
+  assert.equal(ownershipOf('0xdeployer', '0xa', true, false, null), 'unverified_claim');
+});

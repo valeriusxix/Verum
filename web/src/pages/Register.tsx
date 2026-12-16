@@ -22,6 +22,9 @@ import {
   projectMetadataSchema,
   slugSchema,
   toMilestoneArgs,
+  qie,
+  qualifiesForContract,
+  safeHttpUrl,
   verumRegistryAbi,
   type MilestoneInput,
   type MilestoneMetric,
@@ -83,6 +86,45 @@ const useContractHolder = (address: string | null) =>
     queryKey: ['contract', address],
     queryFn: ({ signal }) => api.contract(address!, signal),
     enabled: address !== null,
+  });
+
+const ownerAbi = [{ type: 'function', name: 'owner', stateMutability: 'view', inputs: [], outputs: [{ name: '', type: 'address' }] }] as const;
+
+/** A contract's current on-chain `owner()` on QIE mainnet (lowercase), or null if it has none. */
+const readContractOwner = async (address: string): Promise<string | null> => {
+  try {
+    const o = await readContract(wagmiConfig, { chainId: qie.id, address: address as Hex, abi: ownerAbi, functionName: 'owner' });
+    return /^0x0{40}$/i.test(o) ? null : o.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+const useContractOwner = (address: string | null) =>
+  useQuery({
+    queryKey: ['onchain-owner', address],
+    queryFn: () => readContractOwner(address!),
+    enabled: address !== null,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+/**
+ * Can `me` take this pre-indexed page (claim rule, owner decision 16 Dec)? True if `me` deployed,
+ * or is the on-chain owner of, at least one of its contracts. Null while unknown.
+ */
+const usePageClaimable = (page: ProjectDto | null | undefined, me: string | null) =>
+  useQuery({
+    queryKey: ['page-claimable', page?.slug, me, page?.contracts.map((c) => c.address).join(',')],
+    enabled: Boolean(page) && me !== null,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      for (const c of page!.contracts) {
+        if (qualifiesForContract(me, { creator: c.creator_address }, false)) return true;
+        if (qualifiesForContract(me, { creator: null, onchainOwner: await readContractOwner(c.address) }, false)) return true;
+      }
+      return false;
+    },
   });
 
 /** On-chain slug check: `slugToId(keccak256(slug))` on the registry. Null = couldn't read (RPC). */
@@ -175,6 +217,13 @@ interface Row {
 
 type ContractVerdict = 'ok' | 'warn' | 'block' | 'checking';
 
+/** One contract row's result: can it be sent, and will it count for this wallet's project? */
+interface RowCheck {
+  verdict: ContractVerdict;
+  /** The connected wallet deployed it or is its on-chain owner, so it counts for the project. */
+  mine: boolean;
+}
+
 const ContractRow = ({
   row,
   duplicate,
@@ -191,17 +240,19 @@ const ContractRow = ({
   claimSlug: string | null;
   onChange: (v: string) => void;
   onRemove: () => void;
-  onVerdict: (v: ContractVerdict) => void;
+  onVerdict: (v: RowCheck) => void;
   removable: boolean;
 }) => {
   const id = useId();
   const address = parseAddress(row.value);
   const info = useContractInfo(address);
   const holder = useContractHolder(address);
+  const ownerQ = useContractOwner(address !== null && info.data?.isContract ? address : null);
   const held = holder.data?.data.project ?? null;
-  const heldClaimed = useSlugInVerum(held && held.slug !== claimSlug ? held.slug : null);
+  const heldPage = useSlugInVerum(held ? held.slug : null);
 
   let verdict: ContractVerdict = 'checking';
+  let mine = false;
   let msg: ReactNode = null;
   if (!row.value.trim()) {
     verdict = 'block';
@@ -214,65 +265,79 @@ const ContractRow = ({
   } else if (info.isError) {
     verdict = 'warn';
     msg = <span className="muted">Couldn’t reach the explorer to check it. The worker checks it again after you register.</span>;
-  } else if (info.data) {
+  } else if (info.data && !info.data.isContract) {
+    verdict = 'block';
+    msg = <span className="noise">No contract at this address on QIE mainnet.</span>;
+  } else if (info.data && !ownerQ.isPending && !holder.isPending) {
     const d = info.data;
-    if (!d.isContract) {
-      verdict = 'block';
-      msg = <span className="noise">No contract at this address on QIE mainnet.</span>;
-    } else {
-      const mine = me !== null && d.creator === me;
-      verdict = 'ok';
-      msg = (
-        <>
-          <span>{d.name ?? 'Contract'}</span>
-          {d.verified ? <span className="chip">verified</span> : <span className="muted">unverified source</span>}
-          {d.creator ? (
-            <span className={mine ? 'verum' : 'muted'}>
-              creator <Address address={d.creator} link /> {mine ? '✓ your wallet' : ''}
-            </span>
-          ) : (
-            <span className="muted">creator unknown (factory-made)</span>
-          )}
-        </>
-      );
-      if (me !== null && !mine && d.creator) {
+    const onchainOwner = ownerQ.data ?? null;
+    const deployed = me !== null && d.creator === me;
+    const owns = me !== null && onchainOwner === me;
+    mine = deployed || owns;
+    verdict = 'ok';
+    msg = (
+      <>
+        <span>{d.name ?? 'Contract'}</span>
+        {d.verified ? <span className="chip">verified</span> : <span className="muted">unverified source</span>}
+        {d.creator ? (
+          <span className={deployed ? 'verum' : 'muted'}>
+            deployer <Address address={d.creator} link /> {deployed ? '✓ your wallet' : ''}
+          </span>
+        ) : (
+          <span className="muted">deployer unknown (factory-made)</span>
+        )}
+        {onchainOwner && (
+          <span className={owns ? 'verum' : 'muted'}>
+            owner() <Address address={onchainOwner} link /> {owns ? '✓ your wallet' : ''}
+          </span>
+        )}
+      </>
+    );
+    const whoCan = (
+      <>
+        Only its deployer{d.creator ? <> (<Address address={d.creator} />)</> : null}
+        {onchainOwner ? <> or its on-chain owner (<Address address={onchainOwner} />)</> : null} can move it into a project. If the
+        deployer handed the contract to your team, register first; then the deployer presses “Sign as creator” on your dashboard and it
+        moves to you.
+      </>
+    );
+    if (held && heldPage.data !== undefined) {
+      const holderName = <Link to={`/p/${held.slug}`}>{held.name}</Link>;
+      const holderKind = heldPage.data?.data.claimed ? 'the claimed project' : held.slug === claimSlug ? 'this pre-indexed page' : 'the pre-indexed page';
+      if (mine) {
         msg = (
           <>
             {msg}
-            <span className={s.note}>
-              Not your connected wallet: it shows as an “unverified claim” until the creator wallet signs a proof on your dashboard.
+            <span className={`${s.note} verum`}>
+              On {holderKind} {holderName}; it moves to your project because this wallet {deployed ? 'deployed it' : 'is its on-chain owner'}.
+            </span>
+          </>
+        );
+      } else {
+        verdict = 'warn';
+        msg = (
+          <>
+            {msg}
+            <span className={`${s.note} noise`}>
+              Stays on {holderKind} {holderName}: this wallet didn’t deploy it and isn’t its on-chain owner. {whoCan}
             </span>
           </>
         );
       }
-      if (held && held.slug !== claimSlug) {
-        const claimed = heldClaimed.data?.data.claimed;
-        if (claimed) {
-          verdict = 'warn';
-          msg = (
-            <>
-              {msg}
-              <span className={`${s.note} noise`}>
-                Held by the claimed project <Link to={`/p/${held.slug}`}>{held.name}</Link>. It stays there unless your wallet created it or its
-                creator signs a proof for you.
-              </span>
-            </>
-          );
-        } else if (claimed === false) {
-          msg = (
-            <>
-              {msg}
-              <span className={s.note}>
-                On the pre-indexed page <Link to={`/p/${held.slug}`}>{held.name}</Link>; it moves to your project.
-              </span>
-            </>
-          );
-        }
-      }
+    } else if (!held && me !== null && !mine && d.creator) {
+      msg = (
+        <>
+          {msg}
+          <span className={s.note}>
+            Not your connected wallet: it shows as an “unverified claim” until the deployer signs a proof on your dashboard, or this wallet
+            becomes its on-chain owner.
+          </span>
+        </>
+      );
     }
   }
 
-  useEffect(() => onVerdict(verdict), [verdict, onVerdict]);
+  useEffect(() => onVerdict({ verdict, mine }), [verdict, mine, onVerdict]);
 
   return (
     <div className={s.listRow}>
@@ -408,15 +473,16 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   const [slug, setSlug] = useState(claim?.slug ?? '');
   const [name, setName] = useState(claim?.name ?? '');
   const [track, setTrack] = useState(claim?.track ? String(claim.track) : '');
-  const [repo, setRepo] = useState(claim?.repo ?? '');
-  const [site, setSite] = useState(claim?.website ?? '');
-  const [logo, setLogo] = useState(claim?.logo_url ?? '');
+  // Prefilled links are only kept if they are http(s) (anything else would just block the form).
+  const [repo, setRepo] = useState(safeHttpUrl(claim?.repo) ?? '');
+  const [site, setSite] = useState(safeHttpUrl(claim?.website) ?? '');
+  const [logo, setLogo] = useState(safeHttpUrl(claim?.logo_url) ?? '');
   const [contracts, setContracts] = useState<Row[]>(() =>
     claim && claim.contracts.length ? claim.contracts.map((c) => newRow(c.address)) : [newRow()],
   );
   const [team, setTeam] = useState<Row[]>(() => (claim?.team_wallets ?? []).map((a) => newRow(a)));
   const [slots, setSlots] = useState<Slot[]>(DEFAULT_SLOTS);
-  const [verdicts, setVerdicts] = useState<Record<number, ContractVerdict>>({});
+  const [verdicts, setVerdicts] = useState<Record<number, RowCheck>>({});
   const [phase, setPhase] = useState<Phase>({ k: 'idle' });
 
   // ---- slug
@@ -424,16 +490,23 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   const slugQ = slugOk && !claim ? slug : null;
   const onchain = useSlugOnchain(slugOk ? slug : null);
   const inVerum = useSlugInVerum(slugQ);
+  const preindexed = inVerum.data && !inVerum.data.data.claimed ? inVerum.data.data : null;
+  const pageClaimable = usePageClaimable(preindexed, me);
   let slugError: string | null = null;
   let slugHint: ReactNode = 'Lowercase letters, digits and dashes, 3–32 chars. Your page: /p/<slug>. It can’t be changed later.';
   if (slug && !slugOk) slugError = 'Use 3–32 characters: a–z, 0–9 and -.';
   else if (slugOk && onchain.data) slugError = `“${slug}” is already registered on the ${REGISTRY?.network} registry (project #${onchain.data}).`;
   else if (slugOk && !claim && inVerum.data?.data.claimed) slugError = `“${slug}” is already claimed.`;
-  else if (slugOk && !claim && inVerum.data) {
+  else if (slugOk && !claim && preindexed && pageClaimable.data === false) {
+    slugError =
+      `“${slug}” is the name of the pre-indexed page “${preindexed.name}”. Only a wallet that deployed one of its contracts, or is ` +
+      'its on-chain owner, can take this name. Connect that wallet, or pick another slug.';
+  } else if (slugOk && !claim && preindexed) {
     slugHint = (
       <>
         Verum already has a pre-indexed page at this slug. Registering it claims that page:{' '}
         <Link to={`/claim/${slug}`}>open it as a claim</Link> to prefill its contracts.
+        {me === null ? ' Connect the wallet that deployed its contracts first.' : ''}
       </>
     );
   } else if (slugOk && onchain.data === 0) slugHint = <span className="verum">Available on the registry.</span>;
@@ -446,13 +519,22 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   const dupes = new Set(parsedContracts.filter((a, i) => a && parsedContracts.indexOf(a) !== i));
   const contractList = [...new Set(parsedContracts.filter((a): a is string => a !== null))];
   // An empty row is ignored (it isn't sent), so it never blocks the form.
-  const contractsBlocked = contracts.some(
-    (r) => r.value.trim() !== '' && ((verdicts[r.key] ?? 'checking') === 'block' || (verdicts[r.key] ?? 'checking') === 'checking'),
-  );
+  const filledRows = contracts.filter((r) => r.value.trim() !== '');
+  const contractsBlocked = filledRows.some((r) => {
+    const v = verdicts[r.key]?.verdict ?? 'checking';
+    return v === 'block' || v === 'checking';
+  });
+  // Claim rule (owner decision 16 Dec): a pre-indexed page can only be claimed by a wallet that
+  // deployed, or is the on-chain owner of, at least one of the contracts listed.
+  const claimAllowed = filledRows.some((r) => verdicts[r.key]?.mine);
   const setVerdict = useMemo(() => {
-    const cache = new Map<number, (v: ContractVerdict) => void>();
+    const cache = new Map<number, (v: RowCheck) => void>();
     return (key: number) => {
-      if (!cache.has(key)) cache.set(key, (v) => setVerdicts((m) => (m[key] === v ? m : { ...m, [key]: v })));
+      if (!cache.has(key)) {
+        cache.set(key, (v) =>
+          setVerdicts((m) => (m[key]?.verdict === v.verdict && m[key]?.mine === v.mine ? m : { ...m, [key]: v })),
+        );
+      }
       return cache.get(key)!;
     };
   }, []);
@@ -503,6 +585,13 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   if (metaTooLarge) problems.push('The project details are too long for the registry metadata.');
   if (contractList.length === 0) problems.push('Add at least one contract.');
   else if (contractsBlocked) problems.push('Fix or wait for the contract checks.');
+  else if (claim && !claimAllowed) {
+    problems.push(
+      'This wallet didn’t deploy any of these contracts and isn’t their on-chain owner, so it can’t claim this page. Connect the ' +
+        'deployer’s wallet (or the contracts’ current owner).',
+    );
+  }
+  if (!claim && preindexed && me !== null && pageClaimable.isPending) problems.push('Checking who may use this slug…');
   if (teamErrors.some(Boolean)) problems.push('Fix the team wallets.');
   if (milestonesBad) problems.push('Fix the milestones.');
   const busy = phase.k === 'switching' || phase.k === 'signing' || phase.k === 'pending';

@@ -1,13 +1,21 @@
 /**
- * Who holds a contract when several projects list it (owner decision, 21 Nov 2026). Pure.
+ * Who holds a contract when several projects list it. Pure.
  *
- *  1. Nobody tracks it yet -> the registrant gets it (if it's a contract at all).
- *  2. Held by an unclaimed (pre-indexed) project, or by a claim on another registry network
- *     -> it yields to the registrant.
- *  3. Held by a claimed project -> it moves only if the registrant's owner created it, or holds a
- *     creator-signed ownership proof for it. Otherwise it stays and the registrant's claim is
- *     shown as pending, "held by" the holder.
+ * Rule (owner decision 16 Dec 2026, replacing the 21 Nov rule under which an unclaimed page yielded
+ * to anyone): a contract moves into a registering project only if that project's owner
+ *   (a) deployed it (explorer creator = owner), or
+ *   (b) is its current on-chain `owner()` (the deployer handed it over, e.g. Ownable.transferOwnership), or
+ *   (c) holds a creator-signed ownership proof for this project and owner.
+ * This applies to pre-indexed (unclaimed) pages, unassigned contracts and claimed projects alike.
+ * Otherwise the contract stays where it is and the registrant's claim is shown as pending.
+ *
+ * A contract Verum doesn't track yet is tracked for the registrant (it isn't anyone's page yet);
+ * it shows as an "unverified claim" until (a), (b) or (c) holds.
  */
+
+import { qualifiesForContract } from '@verum/shared';
+
+export { qualifiesForContract };
 
 export interface ClaimContext {
   /** The registrant's project. */
@@ -18,6 +26,8 @@ export interface ClaimContext {
     projectId: number | null;
     creator: string | null;
     holderClaimed: boolean;
+    /** The contract's on-chain `owner()`, lowercase, if known. */
+    onchainOwner?: string | null;
   } | null;
   /** The registrant holds a valid creator signature for this contract (and current owner). */
   hasProof: boolean;
@@ -26,14 +36,12 @@ export interface ClaimContext {
 export type ClaimDecision =
   | { action: 'track' } // new contract: create the row for this project
   | { action: 'keep' } // already this project's
-  | { action: 'move'; from: number | null } // take it from an unclaimed / untracked holder or by creator right
-  | { action: 'held'; by: number }; // stays with a claimed holder
+  | { action: 'move'; from: number | null } // the registrant deployed it, owns it on-chain or has a proof
+  | { action: 'held'; by: number | null }; // stays with its holder (null: unassigned)
 
 export const decideClaim = (c: ClaimContext): ClaimDecision => {
   if (!c.current) return { action: 'track' };
   if (c.current.projectId === c.projectId) return { action: 'keep' };
-  if (c.current.projectId === null || !c.current.holderClaimed) return { action: 'move', from: c.current.projectId };
-  const createdIt = c.owner !== null && c.current.creator !== null && c.current.creator === c.owner;
-  if (createdIt || c.hasProof) return { action: 'move', from: c.current.projectId };
+  if (qualifiesForContract(c.owner, c.current, c.hasProof)) return { action: 'move', from: c.current.projectId };
   return { action: 'held', by: c.current.projectId };
 };

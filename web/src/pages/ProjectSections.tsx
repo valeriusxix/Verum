@@ -28,9 +28,9 @@ import s from './Project.module.css';
 const fmtMilestone = (metric: MilestoneMetric, v: string | null) =>
   v === null ? DASH : metric === 'd7_retention' ? fmtPct(Number(v)) : metric === 'usd_volume_30d' ? fmtUsd(v) : fmtInt(Number(v));
 
-const MilestoneBar = ({ m, starts }: { m: MilestoneDto; starts: string | null }) => {
-  // Same rule as the attester: a milestone can be marked until the winners' date + its own window.
-  const deadline = starts ? new Date(Date.parse(`${starts}T00:00:00Z`) + m.window_days * 86_400_000).toISOString().slice(0, 10) : null;
+const MilestoneBar = ({ m }: { m: MilestoneDto }) => {
+  // Same rule as the attester: the project's clock start + this milestone's window.
+  const deadline = m.deadline;
   const pct = m.progress === null ? 0 : Math.round(m.progress * 100);
   return (
     <li className={s.milestone}>
@@ -85,8 +85,11 @@ export const MilestonesPanel = ({ slug, claimed }: { slug: string; claimed: bool
           Milestones
         </h2>
         {clock && (
-          <span className={`${s.clock} mono`} title={`${MILESTONE_CLOCK_DAYS}-day clock from the winners’ date (${clock.starts}) to ${clock.ends}`}>
-            {started ? `${clock.days_left} of ${MILESTONE_CLOCK_DAYS} days left` : `90-day clock starts ${fmtDay(clock.starts)}`}
+          <span
+            className={`${s.clock} mono`}
+            title={`This project’s ${MILESTONE_CLOCK_DAYS}-day clock: from the day it registered or claimed its page on-chain (never before the winners’ date), ${clock.starts} to ${clock.ends}`}
+          >
+            {started ? `${clock.days_left} of ${MILESTONE_CLOCK_DAYS} days left` : `${MILESTONE_CLOCK_DAYS}-day clock starts ${fmtDay(clock.starts)}`}
           </span>
         )}
       </div>
@@ -99,7 +102,7 @@ export const MilestonesPanel = ({ slug, claimed }: { slug: string; claimed: bool
       ) : (
         <ul className={s.msList}>
           {d.items.map((m) => (
-            <MilestoneBar key={m.idx} m={m} starts={clock?.starts ?? null} />
+            <MilestoneBar key={m.idx} m={m} />
           ))}
         </ul>
       )}
@@ -490,12 +493,13 @@ const OWNERSHIP: Record<ContractDto['ownership'], { label: string; cls: string; 
   owner_verified: {
     label: 'Owner verified',
     cls: 'chip chip-verum',
-    title: 'The contract creator (explorer) is the project owner, or signed a proof for this owner.',
+    title: 'The project owner deployed this contract, is its on-chain owner(), or the deployer signed a proof for this owner.',
   },
   unverified_claim: {
     label: 'Unverified claim',
     cls: 'chip chip-noise',
-    title: 'The creator isn’t the project owner. It stays unverified until the creator wallet signs an ownership proof.',
+    title:
+      'The project owner neither deployed this contract nor is its on-chain owner. It stays unverified until the deployer wallet signs an ownership proof.',
   },
   unclaimed: { label: 'Unclaimed', cls: 'chip', title: 'Pre-indexed. No owner has claimed this project yet.' },
 };
@@ -511,7 +515,7 @@ export const ContractsPanel = ({ project }: { project: ProjectDto | null }) => (
     {project && project.claimed && project.contracts.some((c) => c.ownership === 'unverified_claim') && (
       <p className={`${s.note} muted`}>
         An unverified contract becomes verified when the wallet that deployed it signs a short message for this project (no transaction, no
-        gas): connect that wallet and press “Sign as creator”.
+        gas): connect that wallet and press “Sign as creator”. It is also verified when the project owner is the contract’s on-chain owner.
       </p>
     )}
     {!project ? (
@@ -579,8 +583,17 @@ const PendingClaims = ({ project }: { project: ProjectDto }) => (
           ) : (
             <>
               <span className="muted">
-                Held by {c.held_by ? <Link to={`/p/${c.held_by.slug}`}>{c.held_by.name}</Link> : 'another project'}. It moves here when its
-                creator{c.creator_address ? <> (<Address address={c.creator_address} />)</> : null} signs an ownership proof for this project.
+                {c.held_by ? (
+                  <>
+                    Kept on {c.held_by.claimed ? 'the claimed project' : 'the pre-indexed page'}{' '}
+                    <Link to={`/p/${c.held_by.slug}`}>{c.held_by.name}</Link>
+                  </>
+                ) : (
+                  'Not assigned to any project'
+                )}
+                : this project’s owner didn’t deploy it and isn’t its on-chain owner. It moves here when its deployer
+                {c.creator_address ? <> (<Address address={c.creator_address} />)</> : null} signs an ownership proof for this project
+                {c.onchain_owner ? <>, or when this project’s owner becomes its on-chain owner (now <Address address={c.onchain_owner} />)</> : null}.
               </span>
               {c.creator_address && <ProveButton slug={project.slug} contract={c.address} creator={c.creator_address} />}
             </>

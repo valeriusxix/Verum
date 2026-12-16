@@ -265,7 +265,8 @@ const ForBuilders = () => {
         <div className="panel" data-reveal data-float>
           <h3 className={s.h3}>Builders</h3>
           <p className="muted">
-            Track your three 90-day milestones from the winners’ date. Each one is marked on-chain the day you cross it.
+            Set three milestones. Your 90-day clock starts the day you register or claim your page (never before the winners’ date). Each
+            one is marked on-chain the day you cross it.
           </p>
           <Link to="/register" className={s.panelLink}>
             Register your project →

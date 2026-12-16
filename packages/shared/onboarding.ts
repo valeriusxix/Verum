@@ -147,6 +147,25 @@ export const decodeMetadataURI = (uri: string): ProjectMetadata | null => {
   }
 };
 
+// ---------------------------------------------------------------- claim rule (owner decision 16 Dec 2026)
+
+/**
+ * May `owner` (the registering project's owner wallet) take this tracked contract, e.g. from a
+ * pre-indexed page? Yes if it deployed it (explorer creator), is its current on-chain `owner()`
+ * (the deployer handed it over), or holds a creator-signed ownership proof. Shared by the worker
+ * (which enforces it) and the /register form (which explains it before anything is signed).
+ */
+export const qualifiesForContract = (
+  owner: string | null,
+  contract: { creator: string | null; onchainOwner?: string | null },
+  hasProof: boolean,
+): boolean => {
+  if (hasProof) return true;
+  if (owner === null) return false;
+  const o = owner.toLowerCase();
+  return (contract.creator !== null && contract.creator.toLowerCase() === o) || (contract.onchainOwner != null && contract.onchainOwner.toLowerCase() === o);
+};
+
 // ---------------------------------------------------------------- ownership proof (§6)
 
 export interface OwnershipProofFields {

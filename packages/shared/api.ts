@@ -81,6 +81,8 @@ export interface ContractDto {
   creator_address: string | null;
   verified: boolean | null;
   ownership: OwnershipStatus;
+  /** The contract's current on-chain `owner()` (Ownable), if it has one (lowercase). */
+  onchain_owner: string | null;
   first_block: number | null;
   last_synced_block: number | null;
   sync_status: SyncStatus;
@@ -116,8 +118,10 @@ export interface ProjectDto {
 export interface PendingClaimDto {
   address: string;
   creator_address: string | null;
-  held_by: { slug: string; name: string } | null;
-  /** 'held' = in another claimed project; 'not_contract' = the address has no code. */
+  held_by: { slug: string; name: string; claimed: boolean } | null;
+  /** The contract's current on-chain `owner()`, if it has one (lowercase). */
+  onchain_owner: string | null;
+  /** 'held' = kept by another project (or unassigned) until the claim rule is met; 'not_contract' = no code there. */
   status: 'held' | 'not_contract';
 }
 
@@ -180,9 +184,12 @@ export interface MilestoneDto {
   progress: number | null;
   reached_at: string | null;
   reached_tx: string | null;
+  /** The milestone can be marked until this UTC day (exclusive): clock start + window_days. */
+  deadline: string;
 }
 
 export interface MilestonesDto {
+  /** The project's own clock: from its registration / claim day (never before the winners' date). */
   clock: { starts: string; ends: string; days_left: number };
   items: MilestoneDto[];
 }

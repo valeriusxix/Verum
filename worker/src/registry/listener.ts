@@ -14,6 +14,7 @@ import { formatLog, numberToHex, type PublicClient } from 'viem';
 import type { Db, Sql } from '../db';
 import type { ExplorerApi } from '../explorer/api';
 import type { Logger } from '../log';
+import { uniqueSlug } from '../preindex';
 import { decideClaim } from './claims';
 import { decodeRegistryLogs, type RegistryEvent } from './events';
 
@@ -25,6 +26,8 @@ export interface RegistryDeps {
   client: Pick<PublicClient, 'getBlockNumber' | 'request'>;
   /** Explorer on the DATA network (contract checks). */
   api: Pick<ExplorerApi, 'address'>;
+  /** JSON-RPC on the DATA network: a contract's on-chain owner() for the claim rule. */
+  dataClient: Pick<PublicClient, 'request'>;
   log: Logger;
   registry: { network: QieNetwork; address: string; deployBlock: number };
 }
@@ -72,6 +75,38 @@ const dropEmptyUnclaimed = async (db: Db, projectId: number | null) => {
       and not exists (select 1 from contracts c where c.project_id = p.id)`;
 };
 
+/** `owner()` selector (Ownable). */
+const OWNER_SELECTOR = '0x8da5cb5b';
+/** A cached owner() answer is re-read after this long (ownership can be transferred). */
+export const ONCHAIN_OWNER_TTL_MS = 10 * 60_000;
+
+/**
+ * The contract's current on-chain `owner()` (lowercase), or null if it has none / reverts / is zero.
+ * Cached on the contracts row for ONCHAIN_OWNER_TTL_MS. An RPC failure keeps the cached value.
+ */
+export const contractOwner = async (d: RegistryDeps, contract: string): Promise<string | null> => {
+  const [c] = await d.sql<{ onchain_owner: string | null; checked: Date | null }[]>`
+    select onchain_owner, onchain_owner_checked_at as checked from contracts where address = ${contract}`;
+  if (c?.checked && Date.now() - c.checked.getTime() < ONCHAIN_OWNER_TTL_MS) return c.onchain_owner;
+  let owner: string | null = null;
+  try {
+    const raw = (await d.dataClient.request({
+      method: 'eth_call',
+      params: [{ to: contract as `0x${string}`, data: OWNER_SELECTOR }, 'latest'],
+    })) as string;
+    if (/^0x[0-9a-fA-F]{64}$/.test(raw)) {
+      const a = `0x${raw.slice(-40).toLowerCase()}`;
+      owner = /^0x0{40}$/.test(a) ? null : a;
+    }
+  } catch (err) {
+    // A revert means "no owner()": cache null. A network error: keep what we had and retry later.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/revert|execution|invalid opcode/i.test(msg)) return c?.onchain_owner ?? null;
+  }
+  await d.sql`update contracts set onchain_owner = ${owner}, onchain_owner_checked_at = now() where address = ${contract}`;
+  return owner;
+};
+
 /**
  * Applies the claim rule for one (project, contract). Returns true if the contract was newly
  * attached to the project. Explorer lookups happen only for contracts Verum doesn't track yet.
@@ -87,12 +122,17 @@ export const resolveClaim = async (d: RegistryDeps, projectId: number, contract:
   const [proof] = await d.sql`
     select 1 from ownership_proofs where project_id = ${projectId} and contract = ${contract} and owner = ${p.owner_address ?? ''}`;
 
-  const decision = decideClaim({
+  const ctx = {
     projectId,
     owner: p.owner_address,
     current: cur ? { projectId: cur.project_id, creator: cur.creator_address, holderClaimed: Boolean(cur.holder_claimed) } : null,
     hasProof: Boolean(proof),
-  });
+  };
+  let decision = decideClaim(ctx);
+  // Not the deployer and no proof: the registrant may still be the contract's on-chain owner().
+  if (decision.action === 'held' && ctx.current && p.owner_address) {
+    decision = decideClaim({ ...ctx, current: { ...ctx.current, onchainOwner: await contractOwner(d, contract) } });
+  }
 
   switch (decision.action) {
     case 'keep':
@@ -118,6 +158,7 @@ export const resolveClaim = async (d: RegistryDeps, projectId: number, contract:
           on conflict (address) do nothing`;
         await tx`insert into sync_progress (contract) values (${contract}) on conflict do nothing`;
       });
+      await contractOwner(d, contract); // for the ownership status shown on the dashboard
       d.log.info('tracking registered contract', { contract, project_id: projectId, creator: info.creator_address_hash });
       return true;
     }
@@ -126,35 +167,72 @@ export const resolveClaim = async (d: RegistryDeps, projectId: number, contract:
 
 // ---------------------------------------------------------------- event handlers
 
+/** Unix seconds of a registry-network block, or null if it can't be read. */
+const blockTime = async (d: RegistryDeps, block: number): Promise<Date | null> => {
+  try {
+    const b = (await d.client.request({ method: 'eth_getBlockByNumber', params: [numberToHex(block), false] })) as { timestamp?: string } | null;
+    return b?.timestamp ? new Date(Number(BigInt(b.timestamp)) * 1000) : null;
+  } catch {
+    return null;
+  }
+};
+
 const onRegistered = async (d: RegistryDeps, e: Extract<RegistryEvent, { kind: 'registered' }>) => {
   const net = d.registry.network;
+  // When the project registered: its milestone clock starts then (never before the winners' date).
+  const registeredAt = await blockTime(d, e.block);
   await d.sql.begin(async (tx) => {
     const existing = await projectByOnchainId(tx, d, e.id);
     let projectId: number;
     if (existing) {
       projectId = existing.id;
     } else {
-      // Same slug already in Verum: a pre-indexed page (or a claim on another network) -> it yields.
       const [bySlug] = await tx<{ id: number; claimed: boolean; registry_network: string | null }[]>`
         select id, claimed, registry_network from projects where slug = ${e.slug}`;
-      if (bySlug) {
-        if (bySlug.claimed && bySlug.registry_network === net) {
-          // A different on-chain id for a slug claimed on this network: the registry was redeployed.
-          d.log.warn('slug re-registered on this network; taking over', { slug: e.slug, onchain_id: e.id });
-        }
+      if (bySlug && bySlug.claimed && bySlug.registry_network === net) {
+        // A different on-chain id for a slug claimed on this network: the registry was redeployed.
+        d.log.warn('slug re-registered on this network; taking over', { slug: e.slug, onchain_id: e.id });
         projectId = bySlug.id;
         await tx`delete from project_claims where project_id = ${projectId}`;
       } else {
+        if (bySlug) {
+          // A pre-indexed page (or a claim from another registry network) has this slug. The
+          // on-chain name gets the URL, but the page does NOT come with it (owner decision 16 Dec):
+          // it keeps its contracts under a new slug, and each contract moves to the new project only
+          // under the claim rule (deployer, on-chain owner, or creator proof). A page that ends up
+          // empty is removed.
+          const taken = new Set((await tx<{ slug: string }[]>`select slug from projects`).map((r) => r.slug));
+          const moved = uniqueSlug(`${e.slug.slice(0, 21).replace(/-+$/, '')}-unclaimed`, taken);
+          await tx`update projects set slug = ${moved} where id = ${bySlug.id}`;
+          d.log.info('pre-indexed page renamed for a registration with its slug', { slug: e.slug, now: moved });
+        }
         const [ins] = await tx<{ id: number }[]>`insert into projects (slug, name) values (${e.slug}, ${e.slug}) returning id`;
         projectId = ins!.id;
       }
     }
     await tx`
-      update projects set owner_address = ${e.owner}, onchain_project_id = ${e.id}, registry_network = ${net}, claimed = true
+      update projects set owner_address = ${e.owner}, onchain_project_id = ${e.id}, registry_network = ${net}, claimed = true,
+        registered_at = coalesce(registered_at, ${registeredAt ?? new Date()})
       where id = ${projectId}`;
     await applyMetadata(tx, projectId, e.slug, e.metadataURI);
   });
   d.log.info('project registered', { slug: e.slug, onchain_id: e.id, owner: e.owner, network: net });
+};
+
+/**
+ * Projects claimed before registered_at existed (16 Dec): take the block of their first on-chain
+ * contract listing (registerFull lists contracts in the same tx). Without one, the clock falls back
+ * to the winners' date.
+ */
+export const fillRegisteredAt = async (d: RegistryDeps) => {
+  const rows = await d.sql<{ id: number; block: string | null }[]>`
+    select p.id, (select min(pc.block) from project_claims pc where pc.project_id = p.id)::text as block
+    from projects p where p.claimed and p.registry_network = ${d.registry.network} and p.registered_at is null`;
+  for (const r of rows) {
+    if (r.block === null) continue;
+    const at = await blockTime(d, Number(r.block));
+    if (at) await d.sql`update projects set registered_at = ${at} where id = ${r.id} and registered_at is null`;
+  }
 };
 
 const onContracts = async (d: RegistryDeps, e: Extract<RegistryEvent, { kind: 'contracts' }>): Promise<number> => {
@@ -320,5 +398,6 @@ export const syncRegistry = async (d: RegistryDeps): Promise<RegistryPassResult>
   }
   newContracts += await resolvePendingClaims(d);
   await detachUnlisted(d);
+  await fillRegisteredAt(d);
   return { events, newContracts, head };
 };

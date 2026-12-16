@@ -202,7 +202,7 @@ const Header = ({ project }: { project: ProjectDto }) => {
             {project.claimed && !ownerVerified && (
               <span
                 className="chip chip-noise"
-                title="Claimed by a wallet that didn’t deploy every contract listed here. It becomes “Owner verified” when each contract’s creator is the owner or signs an ownership proof."
+                title="Claimed, but the owner neither deployed every contract listed here nor owns it on-chain. It becomes “Owner verified” once each contract’s deployer signs an ownership proof, or the owner becomes its on-chain owner."
               >
                 Unverified owner
               </span>

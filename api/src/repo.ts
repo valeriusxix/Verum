@@ -6,7 +6,8 @@
 import {
   MILESTONE_CLOCK_DAYS,
   MILESTONE_STAT_COLUMN,
-  WINNERS_DATE_UTC,
+  milestoneClockStart,
+  milestoneDeadline,
   canonicalJson,
   type CanonicalValue,
   type ChainPulseDto,
@@ -107,9 +108,22 @@ export const combineSync = (rows: { status: SyncStatus; progress: number; last_s
   };
 };
 
-/** §6: verified when the creator is the owner, or the creator signed an ownership proof for this owner. */
-export const ownershipOf = (creator: string | null, owner: string | null, claimed: boolean, hasProof = false): OwnershipStatus =>
-  !claimed || !owner ? 'unclaimed' : hasProof || (creator !== null && creator === owner) ? 'owner_verified' : 'unverified_claim';
+/**
+ * §6 + owner decision 16 Dec: verified when the owner deployed the contract, is its on-chain owner()
+ * (the deployer handed it over), or the deployer signed an ownership proof for this owner.
+ */
+export const ownershipOf = (
+  creator: string | null,
+  owner: string | null,
+  claimed: boolean,
+  hasProof = false,
+  onchainOwner: string | null = null,
+): OwnershipStatus =>
+  !claimed || !owner
+    ? 'unclaimed'
+    : hasProof || (creator !== null && creator === owner) || (onchainOwner !== null && onchainOwner === owner)
+      ? 'owner_verified'
+      : 'unverified_claim';
 
 const statsDto = (s: Record<string, unknown>): ProjectStatsDto => ({
   as_of: iso(s.as_of as Date)!,
@@ -163,6 +177,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
             and not exists (
               select 1 from contracts c where c.project_id = p.id
                 and c.creator_address is distinct from p.owner_address
+                and c.onchain_owner is distinct from p.owner_address
                 and not exists (select 1 from ownership_proofs op
                                 where op.project_id = p.id and op.contract = c.address and op.owner = p.owner_address))) as owner_verified,
           s.organic_wau, s.raw_wau, s.growth_7d, s.d7_retention_30d, s.verum_score, s.score_provisional
@@ -196,14 +211,15 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
         from projects where slug = ${slug}`;
       if (!p) return null;
       const contracts = await sql`
-        select c.address, c.label, c.creator_address, c.verified, c.first_block::text, c.last_synced_block::text,
+        select c.address, c.label, c.creator_address, c.onchain_owner, c.verified, c.first_block::text, c.last_synced_block::text,
           coalesce(sp.status, 'queued') as status,
           exists (select 1 from ownership_proofs op
                   where op.project_id = c.project_id and op.contract = c.address and op.owner = ${p.owner_address ?? ''}) as proven
         from contracts c left join sync_progress sp on sp.contract = c.address
         where c.project_id = ${p.id} order by c.address`;
       const pending = await sql`
-        select pc.contract as address, c.creator_address, h.slug as held_slug, h.name as held_name
+        select pc.contract as address, c.creator_address, c.onchain_owner, h.slug as held_slug, h.name as held_name,
+          h.claimed as held_claimed, (c.address is not null) as tracked
         from project_claims pc
         left join contracts c on c.address = pc.contract
         left join projects h on h.id = c.project_id
@@ -231,7 +247,8 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
             label: c.label,
             creator_address: c.creator_address,
             verified: c.verified,
-            ownership: ownershipOf(c.creator_address, p.owner_address, p.claimed, c.proven),
+            ownership: ownershipOf(c.creator_address, p.owner_address, p.claimed, c.proven, c.onchain_owner),
+            onchain_owner: c.onchain_owner,
             first_block: num(c.first_block),
             last_synced_block: num(c.last_synced_block),
             sync_status: c.status,
@@ -241,9 +258,10 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
           (r): PendingClaimDto => ({
             address: r.address,
             creator_address: r.creator_address,
-            held_by: r.held_slug ? { slug: r.held_slug, name: r.held_name } : null,
+            held_by: r.held_slug ? { slug: r.held_slug, name: r.held_name, claimed: Boolean(r.held_claimed) } : null,
+            onchain_owner: r.onchain_owner,
             // No contracts row at all: the registrant listed an address with no code.
-            status: r.held_slug || r.creator_address !== null ? 'held' : 'not_contract',
+            status: r.tracked ? 'held' : 'not_contract',
           }),
         ),
         registry_network: p.claimed ? (p.registry_network as QieNetwork | null) : null,
@@ -294,10 +312,13 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
       const rows = await sql`
         select idx, metric, op, target::text, window_days, reached_at, reached_tx
         from milestones where project_id = ${projectId} order by idx`;
-      const ends = addDays(WINNERS_DATE_UTC, MILESTONE_CLOCK_DAYS);
+      // The project's own clock: from its registration / claim day, never before the winners' date.
+      const [proj] = await sql`select registered_at from projects where id = ${projectId}`;
+      const starts = milestoneClockStart(proj?.registered_at ?? null);
+      const ends = addDays(starts, MILESTONE_CLOCK_DAYS);
       const left = Math.round((Date.parse(`${ends}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
       return {
-        clock: { starts: WINNERS_DATE_UTC, ends, days_left: Math.max(0, Math.min(MILESTONE_CLOCK_DAYS, left)) },
+        clock: { starts, ends, days_left: Math.max(0, Math.min(MILESTONE_CLOCK_DAYS, left)) },
         items: rows.map((m) => {
           const col = MILESTONE_STAT_COLUMN[m.metric as keyof typeof MILESTONE_STAT_COLUMN];
           const raw = stats ? (stats as unknown as Record<string, unknown>)[col] : null;
@@ -313,6 +334,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
             progress: current === null || !(target > 0) ? null : Math.min(1, Number(current) / target),
             reached_at: iso(m.reached_at),
             reached_tx: m.reached_tx,
+            deadline: milestoneDeadline(starts, m.window_days),
           };
         }),
       };

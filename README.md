@@ -158,6 +158,15 @@ against real mainnet data, with expected values from independent SQL (`worker/te
 
 **Organic wallet** = not `team`, not `bot`, not `burst`.
 
+### Claims and milestones
+
+- **Who can claim a contract** (including a pre-indexed page): only a project whose owner wallet deployed it,
+  is its current on-chain `owner()` (the deployer handed it over), or holds an ownership proof signed by the
+  deployer. Anything else stays where it is and shows as a pending claim. Registering the slug of a pre-indexed
+  page doesn't take the page: it keeps its contracts under a new slug unless the claim rule moves them.
+- **Milestone clock:** 90 days from the day the project registers or claims its page on-chain, never before the
+  winners' date (10 Dec 2026). Each milestone can be marked until clock start + its window.
+
 ### Verum score (0–100)
 
 ```

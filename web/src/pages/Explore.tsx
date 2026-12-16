@@ -85,7 +85,10 @@ const Status = ({ p }: { p: ProjectListItem }) =>
         Claimed
       </span>
     ) : (
-      <span className="chip chip-noise" title="Claimed by a wallet that didn’t deploy every contract listed. Not yet proven by the contract creators.">
+      <span
+        className="chip chip-noise"
+        title="Claimed, but the owner neither deployed every contract listed nor owns it on-chain, and no deployer has signed a proof yet."
+      >
         Claimed · unverified
       </span>
     )
@@ -159,8 +162,8 @@ export default function Explore() {
         <div>
           <h1 className={`${s.h1} display`}>Leaderboard</h1>
           <p className="muted">
-            Every project Verum indexes on QIE mainnet, ranked by organic weekly wallets. Unclaimed pages are pre-indexed; owners
-            can claim them.
+            Every project Verum indexes on QIE mainnet, ranked by organic weekly wallets. Unclaimed pages are pre-indexed; only the wallet
+            that deployed a page’s contracts, or owns them on-chain, can claim it.
           </p>
         </div>
         <div className={s.controls}>

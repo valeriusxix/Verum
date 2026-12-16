@@ -71,20 +71,23 @@ test('decodes every registry event, sorted by (block, logIndex); foreign logs ar
   assert.ok(r.kind === 'reached' && r.idx === 1 && r.value === 12_000n && r.at === 1_795_000_000);
 });
 
-test('claim rule: untracked -> track; unclaimed holder yields; claimed holder keeps it unless creator or proof', () => {
+test('claim rule: only the deployer, the on-chain owner or a creator proof takes a tracked contract', () => {
   const base = { projectId: 2, owner: '0xowner', hasProof: false };
   assert.deepEqual(decideClaim({ ...base, current: null }), { action: 'track' });
   assert.deepEqual(decideClaim({ ...base, current: { projectId: 2, creator: null, holderClaimed: true } }), { action: 'keep' });
-  // pre-indexed (unclaimed) page, or a contract no project holds: yields
-  assert.deepEqual(decideClaim({ ...base, current: { projectId: 9, creator: '0xother', holderClaimed: false } }), { action: 'move', from: 9 });
-  assert.deepEqual(decideClaim({ ...base, current: { projectId: null, creator: null, holderClaimed: false } }), { action: 'move', from: null });
-  // claimed holder: stays…
+  // pre-indexed (unclaimed) page: no longer yields to just anyone (owner decision 16 Dec)…
+  assert.deepEqual(decideClaim({ ...base, current: { projectId: 9, creator: '0xother', holderClaimed: false } }), { action: 'held', by: 9 });
+  assert.deepEqual(decideClaim({ ...base, current: { projectId: null, creator: null, holderClaimed: false } }), { action: 'held', by: null });
+  // …only to its deployer, its on-chain owner() (deployer handed it over) or a creator-signed proof
+  assert.deepEqual(decideClaim({ ...base, current: { projectId: 9, creator: '0xowner', holderClaimed: false } }), { action: 'move', from: 9 });
+  assert.deepEqual(decideClaim({ ...base, current: { projectId: 9, creator: '0xother', onchainOwner: '0xowner', holderClaimed: false } }), { action: 'move', from: 9 });
+  assert.deepEqual(decideClaim({ ...base, hasProof: true, current: { projectId: 9, creator: '0xother', holderClaimed: false } }), { action: 'move', from: 9 });
+  // claimed holder: the same rule
   assert.deepEqual(decideClaim({ ...base, current: { projectId: 9, creator: '0xother', holderClaimed: true } }), { action: 'held', by: 9 });
-  // …unless the registrant's owner created it, or proved it with a creator signature
   assert.deepEqual(decideClaim({ ...base, current: { projectId: 9, creator: '0xowner', holderClaimed: true } }), { action: 'move', from: 9 });
   assert.deepEqual(decideClaim({ ...base, hasProof: true, current: { projectId: 9, creator: '0xother', holderClaimed: true } }), { action: 'move', from: 9 });
-  // an unknown creator never matches a null owner
-  assert.deepEqual(decideClaim({ ...base, owner: null, current: { projectId: 9, creator: null, holderClaimed: true } }), { action: 'held', by: 9 });
+  // unknown creator / owner never matches a null owner
+  assert.deepEqual(decideClaim({ ...base, owner: null, current: { projectId: 9, creator: null, onchainOwner: null, holderClaimed: false } }), { action: 'held', by: 9 });
 });
 
 test('rollup inputs key changes with owner, team wallets or contracts, not with their order', () => {

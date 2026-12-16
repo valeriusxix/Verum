@@ -26,6 +26,8 @@
 import {
   MILESTONE_STAT_COLUMN,
   WINNERS_DATE_UTC,
+  milestoneClockStart,
+  milestoneDeadline,
   encodeMilestoneTarget,
   encodeMilestoneValue,
   metricsHash,
@@ -127,9 +129,12 @@ export const sentTxState = async (d: Pick<AttesterDeps, 'publicClient'>, hash: H
   }
 };
 
-/** Milestone deadline: the clock starts on the winners' date (§5.5). Pure. */
-export const milestoneOpen = (nowMs: number, windowDays: number): boolean =>
-  nowMs < Date.parse(`${WINNERS_DATE_UTC}T00:00:00Z`) + windowDays * DAY_MS;
+/**
+ * Milestone deadline (owner decision 16 Dec 2026): the project's clock starts on its registration
+ * day, never before the winners' date (milestoneClockStart). Pure.
+ */
+export const milestoneOpen = (nowMs: number, windowDays: number, clockStart: string = WINNERS_DATE_UTC): boolean =>
+  nowMs < Date.parse(`${milestoneDeadline(clockStart, windowDays)}T00:00:00Z`);
 
 const blockByTimeSchema = z.object({
   status: z.literal('1'),
@@ -285,16 +290,26 @@ const milestoneInFlight = new Map<string, Hex>();
 
 export const markMilestones = async (d: AttesterDeps, nowMs = Date.now()) => {
   const rows = await d.sql<
-    { project_id: number; slug: string; onchain_id: string; idx: number; metric: MilestoneMetric; target: string; window_days: number }[]
+    {
+      project_id: number;
+      slug: string;
+      onchain_id: string;
+      idx: number;
+      metric: MilestoneMetric;
+      target: string;
+      window_days: number;
+      registered_at: Date | null;
+    }[]
   >`
-    select p.id as project_id, p.slug, p.onchain_project_id::text as onchain_id, m.idx, m.metric, m.target::text, m.window_days
+    select p.id as project_id, p.slug, p.onchain_project_id::text as onchain_id, m.idx, m.metric, m.target::text, m.window_days,
+      p.registered_at
     from milestones m join projects p on p.id = m.project_id
     where m.reached_at is null and p.claimed and p.registry_network = ${d.registry.network}
       and p.onchain_project_id is not null
     order by p.id, m.idx`;
   let marked = 0;
   for (const m of rows) {
-    if (!milestoneOpen(nowMs, m.window_days)) continue;
+    if (!milestoneOpen(nowMs, m.window_days, milestoneClockStart(m.registered_at))) continue;
     const col = MILESTONE_STAT_COLUMN[m.metric];
     if (!col) continue;
     const [s] = await d.sql.unsafe(`select ${col}::text as v, score_provisional from project_stats where project_id = $1`, [m.project_id]);

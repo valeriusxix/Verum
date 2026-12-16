@@ -190,9 +190,27 @@ export const MILESTONE_STAT_COLUMN = {
   d7_retention: 'd7_retention_30d',
 } as const satisfies Record<MilestoneMetric, string>;
 
-/** The 90-day milestone clock starts at the winners' date. */
+/** The hackathon's winners' date: the earliest day any project's milestone clock can start. */
 export const WINNERS_DATE_UTC = '2026-12-10';
 export const MILESTONE_CLOCK_DAYS = 90;
+
+/**
+ * A project's milestone clock (owner decision 16 Dec 2026): it starts on the UTC day the project was
+ * registered or claimed on-chain, but never before the winners' date. So every team gets its full
+ * window from the day it joins, and teams that registered during the hackathon aren't penalised for
+ * registering early. Unknown registration time -> the winners' date.
+ */
+export const milestoneClockStart = (registeredAt: string | Date | null | undefined): string => {
+  if (registeredAt === null || registeredAt === undefined) return WINNERS_DATE_UTC;
+  const t = registeredAt instanceof Date ? registeredAt.getTime() : Date.parse(registeredAt);
+  if (Number.isNaN(t)) return WINNERS_DATE_UTC;
+  const day = new Date(t).toISOString().slice(0, 10);
+  return day > WINNERS_DATE_UTC ? day : WINNERS_DATE_UTC;
+};
+
+/** Last day a milestone can be marked: clock start + its window (exclusive, 00:00 UTC). */
+export const milestoneDeadline = (clockStart: string, windowDays: number): string =>
+  new Date(Date.parse(`${clockStart}T00:00:00Z`) + windowDays * 86_400_000).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------- implementation rules (20 Nov 2026)
 // Shown on the API docs page next to §5.4. Every rule here was settled by the project owner on

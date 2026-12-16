@@ -27,6 +27,7 @@ export const createContext = () => {
         sql,
         client: createRegistryClient(registryNetwork),
         api,
+        dataClient: rpc.client,
         log: logger('registry'),
         registry,
       }
