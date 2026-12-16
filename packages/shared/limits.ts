@@ -26,6 +26,11 @@ export const SYNC_INTERVAL_MS = 2 * 60_000;
 export const ROLLUP_INTERVAL_MS = 10 * 60_000;
 /** Registry listener: often enough that /register's progress bar starts within seconds (Day 7). */
 export const REGISTRY_POLL_MS = 30_000;
+/**
+ * Pre-index pass (§9.1, 16 Dec 2026): look for newly verified contracts every 6 h. Cheap when nothing
+ * is new (the verified list is ~5 explorer pages), so new QIE projects get a page within hours.
+ */
+export const PREINDEX_INTERVAL_MS = 6 * 3_600_000;
 /** Daily snapshot attester runs at 00:05 UTC. */
 export const ATTESTER_CRON_UTC = '5 0 * * *';
 

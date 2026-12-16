@@ -10,7 +10,7 @@ contract on QIE mainnet.
 
 > QIE Blockchain Hackathon 3.0 (Mainnet Edition) · Track 5: Developer Infrastructure & Tooling
 
-**Live:** [verum-navy.vercel.app](https://verum-navy.vercel.app) · API [verum.up.railway.app](https://verum.up.railway.app/v1/chain/pulse)
+**Live:** [verum-qie.vercel.app](https://verum-qie.vercel.app) · API [verum.up.railway.app](https://verum.up.railway.app/v1/chain/pulse)
 
 **Status:** live on QIE mainnet. The indexer, metrics, public API, the web app (landing with the live WebGL scene,
 leaderboard, dashboard, peek, API docs, register/claim) and the attester (daily Seals, milestone marks) all run in production.
@@ -82,7 +82,11 @@ pnpm --filter @verum/worker track <0x…|qie1…> [--project <slug> --name "Name
 pnpm --filter @verum/worker start --once                    # sync (waits for backfills), prices, rollup
 pnpm --filter @verum/worker start                           # sync every 2 min; prices + rollup every 10 min
 pnpm --filter @verum/worker rollup [--force]                # prices + metrics only (--force: even if unchanged)
+pnpm --filter @verum/worker preindex [--dry-run]             # pre-index newly verified contracts now
 ```
+
+The daemon also runs the pre-index pass every 6 h (first pass 5 min after start), so contracts verified on QIE
+after launch get an unclaimed page and start backfilling without a manual run.
 
 All explorer calls go through one client: at most 3 req/s globally, 3 retries with jittered exponential
 backoff, 30 s timeout, one log line per request. Pages start at 10,000 rows. On a timeout or 5xx the page
@@ -214,7 +218,7 @@ and lazy.
 ### README badge
 
 ```md
-[![Verum WAU](https://verum.up.railway.app/badge/<slug>.svg)](https://verum-navy.vercel.app/p/<slug>)
+[![Verum WAU](https://verum.up.railway.app/badge/<slug>.svg)](https://verum-qie.vercel.app/p/<slug>)
 ```
 
 `?metric=` takes `organic_wau` (default), `organic_mau`, `verum_score`, `cumulative_wallets`, `tx_count_30d`,
@@ -223,7 +227,7 @@ and lazy.
 ## Traction (30 Nov 2026)
 
 - **60 projects / 204 contracts** tracked: every verified QIE mainnet contract, pre-indexed as unclaimed pages grouped by creator.
-- **Claimed:** [`/p/verum`](https://verum-navy.vercel.app/p/verum), Verum's own registry, registered on mainnet in one tx with three milestones.
+- **Claimed:** [`/p/verum`](https://verum-qie.vercel.app/p/verum), Verum's own registry, registered on mainnet in one tx with three milestones.
 - **Seals on-chain:** daily from 28 Nov (`snapshot` txs on the registry), each recomputable in the browser.
 - **Integrity:** the attester's own txs (including 98 early Seal attempts that ran out of gas; see below) are left out of Verum's metrics and shown separately on `/p/verum`.
 

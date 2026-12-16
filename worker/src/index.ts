@@ -1,17 +1,19 @@
 /**
  * Worker daemon (§3): sync every 2 min; prices + metrics rollup every 10 min; registry listener
  * every 30 s (so a new registration starts backfilling within seconds). Day 9: attester cron.
+ * 16 Dec: pre-index pass every 6 h, so contracts verified after launch get unclaimed pages.
  *
  *   pnpm --filter @verum/worker start          # run forever
  *   pnpm --filter @verum/worker start --once   # sync (incl. backfills), prices, rollup; then exit
  */
-import { NETWORKS, REGISTRY_POLL_MS, ROLLUP_INTERVAL_MS, SYNC_INTERVAL_MS } from '@verum/shared';
+import { NETWORKS, PREINDEX_INTERVAL_MS, REGISTRY_POLL_MS, ROLLUP_INTERVAL_MS, SYNC_INTERVAL_MS } from '@verum/shared';
 import { createContext } from './context';
 import { migrate } from './db/migrate';
 import { logger } from './log';
 import { syncPrices } from './prices';
 import { syncChainActivity } from './activity';
 import { attest, attesterMatches } from './attester';
+import { preindexVerified } from './preindex-job';
 import { syncPulse } from './pulse';
 import { releaseForeignClaims, syncRegistry } from './registry/listener';
 import { rollupAll } from './rollup';
@@ -98,6 +100,23 @@ const main = async () => {
     }
   };
 
+  let preindexing = false;
+  const preindex = async () => {
+    if (preindexing) return;
+    preindexing = true;
+    try {
+      const r = await preindexVerified({ sql, api, log: logger('preindex') });
+      if (r.added > 0) {
+        log.info('pre-index pass', { new_pages: r.pages, new_contracts: r.added });
+        void scheduler.tick(); // start their backfill now, not at the next tick
+      }
+    } catch (err) {
+      log.error('pre-index pass failed', { error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      preindexing = false;
+    }
+  };
+
   await scheduler.tick();
   if (once) {
     await scheduler.drain();
@@ -106,6 +125,9 @@ const main = async () => {
     return;
   }
   void rollup();
+  // First pass a few minutes after start, so a restart doesn't compete with the first sync.
+  const preindexKickoff = setTimeout(() => void preindex(), 5 * 60_000);
+  const preindexTimer = setInterval(() => void preindex(), PREINDEX_INTERVAL_MS);
   const syncTimer = setInterval(() => void scheduler.tick(), SYNC_INTERVAL_MS);
   const rollupTimer = setInterval(() => void rollup(), ROLLUP_INTERVAL_MS);
   const registryTimer = setInterval(() => void listen(), REGISTRY_POLL_MS);
@@ -115,8 +137,10 @@ const main = async () => {
     clearInterval(syncTimer);
     clearInterval(rollupTimer);
     clearInterval(registryTimer);
+    clearTimeout(preindexKickoff);
+    clearInterval(preindexTimer);
     await scheduler.drain();
-    while (rolling) await new Promise((r) => setTimeout(r, 250));
+    while (rolling || preindexing) await new Promise((r) => setTimeout(r, 250));
     await sql.end({ timeout: 5 });
     process.exit(0);
   };
