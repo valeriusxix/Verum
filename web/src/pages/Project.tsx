@@ -8,6 +8,7 @@
 import {
   LABELS,
   METRIC_DEFINITIONS,
+  safeHttpUrl,
   PRICE_SOURCE_LABELS,
   VERUM_SCORE_FORMULA,
   VERUM_SCORE_WEIGHTS,
@@ -164,11 +165,14 @@ const Header = ({ project }: { project: ProjectDto }) => {
   const share = useCopy();
   const badge = useCopy();
   const ownerVerified = project.claimed && project.contracts.length > 0 && project.contracts.every((c) => c.ownership === 'owner_verified');
+  const repo = safeHttpUrl(project.repo);
+  const website = safeHttpUrl(project.website);
+  const logo = safeHttpUrl(project.logo_url);
   return (
     <header className={s.header}>
       <div className={s.identity}>
-        {project.logo_url ? (
-          <img src={project.logo_url} alt="" width={48} height={48} className={s.logo} />
+        {logo ? (
+          <img src={logo} alt="" width={48} height={48} className={s.logo} />
         ) : (
           <span className={`${s.logo} ${s.monogram} display`} aria-hidden="true">
             {project.name.slice(0, 1).toUpperCase()}
@@ -195,13 +199,21 @@ const Header = ({ project }: { project: ProjectDto }) => {
                 Owner verified
               </span>
             )}
-            {project.repo && (
-              <a href={project.repo} target="_blank" rel="noreferrer" className={s.metaLink}>
+            {project.claimed && !ownerVerified && (
+              <span
+                className="chip chip-noise"
+                title="Claimed by a wallet that didn’t deploy every contract listed here. It becomes “Owner verified” when each contract’s creator is the owner or signs an ownership proof."
+              >
+                Unverified owner
+              </span>
+            )}
+            {repo && (
+              <a href={repo} target="_blank" rel="noopener noreferrer" className={s.metaLink}>
                 Repo <ExtIcon />
               </a>
             )}
-            {project.website && (
-              <a href={project.website} target="_blank" rel="noreferrer" className={s.metaLink}>
+            {website && (
+              <a href={website} target="_blank" rel="noopener noreferrer" className={s.metaLink}>
                 Site <ExtIcon />
               </a>
             )}
@@ -304,7 +316,7 @@ const Registered = ({ tx }: { tx: string }) => (
   </div>
 );
 
-/** Lenis on the project page (§7.2), lazy, never under reduced motion. Tables opt out (data-lenis-prevent). */
+/** Lenis on the project page (§7.2), lazy, never under reduced motion. Boxes that scroll vertically opt out (data-lenis-prevent); tables that only scroll sideways opt out of horizontal gestures only (data-lenis-prevent-horizontal), so the page scrolls the same everywhere. */
 const useLenis = () =>
   useEffect(() => {
     if (prefersReducedMotion()) return;
@@ -330,6 +342,9 @@ export default function Project() {
   const project = useProject(slug, registeredTx !== null);
   const p = project.data?.data;
   useDocumentTitle(p ? `${p.name} · Verum` : 'Verum');
+  // Every hook runs before the early returns below: React needs the same hooks on every render
+  // (a 404 after a loading render used to crash the page to a blank screen).
+  const seals = useSnapshots(slug, !project.isError).data?.data;
 
   if (project.isError) {
     const notFound = project.error instanceof ApiRequestError && project.error.status === 404;
@@ -356,7 +371,6 @@ export default function Project() {
   }
 
   // The Line behind the header: this project's Verum score (§7.4); its Seals send the pulse.
-  const seals = useSnapshots(slug).data?.data;
   const score = p?.stats?.verum_score;
   return (
     <div className="page">

@@ -3,7 +3,7 @@
  * Reads the current state from `watching(address, id)` when a wallet is connected.
  */
 import { verumRegistryAbi } from '@verum/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAccount, useReadContract } from 'wagmi';
 import { connect, waitForTransactionReceipt, writeContract } from 'wagmi/actions';
 import { REGISTRY } from '../lib/env';
@@ -19,6 +19,8 @@ const Watch = ({ id }: { id: number }) => {
   const [busy, setBusy] = useState<null | 'connecting' | 'signing' | 'pending'>(null);
   const [error, setError] = useState<string | null>(null);
   const [local, setLocal] = useState<boolean | null>(null);
+  // The optimistic value belongs to the account that sent the tx: drop it when the account changes.
+  useEffect(() => setLocal(null), [account.address]);
   const chainId = REGISTRY!.chainId as ChainId;
   const watching = useReadContract({
     chainId,

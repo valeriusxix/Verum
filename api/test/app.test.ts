@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProjectStatsDto } from '@verum/shared';
 import { privateKeyToAccount } from 'viem/accounts';
-import { createApp, encodeCursor } from '../src/app';
+import { cacheKey, clientIp, createApp, encodeCursor } from '../src/app';
 import { TtlCache } from '../src/cache';
 import { combineSync, ownershipOf, type ProofRow, type Repo } from '../src/repo';
 
@@ -29,7 +29,7 @@ const fakeRepo: Repo = {
   async listProjects(p) {
     calls.push(`list:${p.sort}:${p.limit}:${p.offset}:${p.track ?? '-'}`);
     const all = ['a-proj', 'b-proj', 'c-proj'].map((slug, i) => ({
-      rank: i + 1, slug, name: slug, track: 5, claimed: false, logo_url: null, contracts: 1,
+      rank: i + 1, slug, name: slug, track: 5, claimed: false, owner_verified: false, logo_url: null, contracts: 1,
       organic_wau: 10 - i, raw_wau: 12, growth_7d: null, d7_retention: null, verum_score: 50, score_provisional: false,
     }));
     const items = all.slice(p.offset, p.offset + p.limit).map((x, i) => ({ ...x, rank: p.offset + i + 1 }));
@@ -65,7 +65,7 @@ const fakeRepo: Repo = {
   async snapshots() { return []; },
   async snapshot(_id, date) {
     return date === '2026-11-19'
-      ? { period_end: date, metrics_hash: '0x' + '1'.repeat(64), tx_hash: null, payload: { b: 1, a: 2 }, canonical: '{"a":2,"b":1}' }
+      ? { period_end: date, metrics_hash: '0x' + '1'.repeat(64), tx_hash: null, organic_wallets: null, raw_wallets: null, tx_count: null, payload: { b: 1, a: 2 }, canonical: '{"a":2,"b":1}' }
       : null;
   },
   async sync() { return { status: 'backfilling', last_synced_block: null, progress: 0.4 }; },
@@ -319,4 +319,18 @@ test('latest seals: limit validated (default 12, max 50)', async () => {
   assert.equal(r.json.data[0].slug, 'qiedex');
   assert.ok(calls.includes('seals:12'));
   assert.equal((await get(a, '/v1/seals/latest?limit=51')).res.status, 400);
+});
+
+test('rate-limit IP: the entry added by the trusted proxy, never a client-supplied one', () => {
+  // The client sends "6.6.6.6"; Railway's edge appends the real address.
+  assert.equal(clientIp('6.6.6.6, 1.2.3.4', 1, 'sock'), '1.2.3.4');
+  assert.equal(clientIp('1.2.3.4', 1, 'sock'), '1.2.3.4');
+  assert.equal(clientIp(undefined, 1, 'sock'), 'sock');
+  assert.equal(clientIp('6.6.6.6, 1.2.3.4', 0, 'sock'), 'sock', 'no proxy: socket address');
+});
+
+test('cache key: unknown query params are ignored and known ones sorted, so the cache cannot be bypassed', () => {
+  assert.equal(cacheKey('http://api.test/v1/chain/pulse?bust=1'), '/v1/chain/pulse');
+  assert.equal(cacheKey('http://api.test/v1/projects?sort=growth_7d&x=2&limit=5'), '/v1/projects?limit=5&sort=growth_7d');
+  assert.equal(cacheKey('http://api.test/v1/projects?limit=5&sort=growth_7d'), cacheKey('http://api.test/v1/projects?sort=growth_7d&limit=5'));
 });

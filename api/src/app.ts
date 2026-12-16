@@ -30,6 +30,7 @@ import {
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { verifyMessage, type Hex } from 'viem';
 import { z } from 'zod';
 import { badgeContent, renderBadge } from './badge';
@@ -79,7 +80,31 @@ export interface AppOptions {
   registry?: { network: QieNetwork; address: string } | null;
   /** Ownership-proof submissions allowed per IP per minute. */
   proofRateLimit?: number;
+  /**
+   * Reverse proxies in front of the API that append to X-Forwarded-For (Railway's edge: 1). The
+   * client IP is read that many entries from the RIGHT: entries further left are whatever the client
+   * sent and can be faked, so they never pick the rate-limit bucket.
+   */
+  trustedProxyHops?: number;
 }
+
+/** Query parameters any route reads. Others are dropped from the cache key, so `?x=1` can't bypass it. */
+const CACHE_PARAMS = new Set(['track', 'sort', 'limit', 'cursor', 'range', 'flag', 'contract', 'metric']);
+
+/** Path + known query parameters, sorted: equal requests share one cache entry. */
+export const cacheKey = (url: string): string => {
+  const u = new URL(url);
+  const params = [...u.searchParams.entries()].filter(([k]) => CACHE_PARAMS.has(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const qs = new URLSearchParams(params).toString();
+  return qs ? `${u.pathname}?${qs}` : u.pathname;
+};
+
+/** The client IP as seen by the nearest trusted proxy; see AppOptions.trustedProxyHops. */
+export const clientIp = (forwardedFor: string | undefined, hops: number, fallback: string): string => {
+  const list = (forwardedFor ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (hops <= 0 || list.length === 0) return fallback;
+  return list[Math.max(0, list.length - hops)] ?? fallback;
+};
 
 const ownershipMessageQuerySchema = z.object({ contract: contractParamSchema.shape.address });
 
@@ -112,7 +137,8 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
     if (c.req.method !== 'GET') return next();
     const path = c.req.path;
     const ttl = path.startsWith('/badge/') ? BADGE_CACHE_SECONDS : path.endsWith('/sync') ? SYNC_CACHE_SECONDS : API_CACHE_SECONDS;
-    const hit = cache.get(c.req.url);
+    const key = cacheKey(c.req.url);
+    const hit = cache.get(key);
     if (hit) {
       return new Response(hit.body, {
         status: hit.status,
@@ -127,7 +153,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
     await next();
     if (c.res.status === 200) {
       const body = await c.res.clone().text();
-      cache.set(c.req.url, { status: 200, body, contentType: c.res.headers.get('content-type') ?? 'application/json' }, ttl);
+      cache.set(key, { status: 200, body, contentType: c.res.headers.get('content-type') ?? 'application/json' }, ttl);
       c.res.headers.set('cache-control', `public, max-age=${ttl}`);
     } else {
       c.res.headers.set('cache-control', 'no-store');
@@ -262,7 +288,13 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   });
 
   app.post('/v1/ownership-proofs', bodyLimit({ maxSize: 4096, onError: () => { throw new HttpError(400, 'bad_request', 'body too large'); } }), async (c) => {
-    const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('x-real-ip') || 'local';
+    let socketIp = 'local';
+    try {
+      socketIp = getConnInfo(c).remote.address ?? 'local';
+    } catch {
+      /* not served by @hono/node-server (tests) */
+    }
+    const ip = clientIp(c.req.header('x-forwarded-for'), opts.trustedProxyHops ?? 1, socketIp);
     if (!proofLimiter.take(ip)) throw new HttpError(429, 'rate_limited', 'too many ownership proofs; try again in a minute');
     let body: unknown;
     try {

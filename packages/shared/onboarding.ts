@@ -14,7 +14,7 @@ import { getAddress, type Hex } from 'viem';
 import type { MilestoneMetric } from './metrics';
 import { MAX_MILESTONES } from './metrics';
 import { encodeMilestoneMetric } from './registry';
-import { projectMetadataSchema, type ProjectMetadata } from './schemas';
+import { httpUrlSchema, projectMetadataSchema, type ProjectMetadata } from './schemas';
 
 // ---------------------------------------------------------------- milestone targets
 
@@ -132,7 +132,15 @@ export const decodeMetadataURI = (uri: string): ProjectMetadata | null => {
     else if (uri.startsWith('data:application/json,')) json = decodeURIComponent(uri.slice('data:application/json,'.length));
     else if (uri.trimStart().startsWith('{')) json = uri;
     else return null;
-    const r = projectMetadataSchema.safeParse(JSON.parse(json));
+    const parsed: unknown = JSON.parse(json);
+    // A bad link (not http/https) is dropped on its own; it doesn't throw away the name and track.
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const o = parsed as Record<string, unknown>;
+      for (const k of ['repo', 'site', 'logo'] as const) {
+        if (k in o && (typeof o[k] !== 'string' || !httpUrlSchema.safeParse(o[k]).success)) delete o[k];
+      }
+    }
+    const r = projectMetadataSchema.safeParse(parsed);
     return r.success ? r.data : null;
   } catch {
     return null;

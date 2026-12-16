@@ -19,7 +19,7 @@ import { Address, Empty, ErrorNote, SealStamp, Skeleton, Time, TxLink } from '..
 import { REGISTRY } from '../lib/env';
 import { DASH, MILESTONE_LABEL, fmtDay, fmtInt, fmtPct, fmtUsd, shortHash } from '../lib/format';
 import { methodLabel, useMethodNames } from '../lib/methods';
-import { useCohorts, useFlags, useMetrics, useMilestones, useSnapshots } from '../lib/queries';
+import { useCohorts, useFlags, useMilestones, useSnapshots } from '../lib/queries';
 import type { RecomputeResult } from '../lib/seal';
 import s from './Project.module.css';
 
@@ -28,7 +28,9 @@ import s from './Project.module.css';
 const fmtMilestone = (metric: MilestoneMetric, v: string | null) =>
   v === null ? DASH : metric === 'd7_retention' ? fmtPct(Number(v)) : metric === 'usd_volume_30d' ? fmtUsd(v) : fmtInt(Number(v));
 
-const MilestoneBar = ({ m }: { m: MilestoneDto }) => {
+const MilestoneBar = ({ m, starts }: { m: MilestoneDto; starts: string | null }) => {
+  // Same rule as the attester: a milestone can be marked until the winners' date + its own window.
+  const deadline = starts ? new Date(Date.parse(`${starts}T00:00:00Z`) + m.window_days * 86_400_000).toISOString().slice(0, 10) : null;
   const pct = m.progress === null ? 0 : Math.round(m.progress * 100);
   return (
     <li className={s.milestone}>
@@ -62,6 +64,7 @@ const MilestoneBar = ({ m }: { m: MilestoneDto }) => {
         ) : (
           <span className="muted">
             {pct}% · target ≥ {fmtMilestone(m.metric, m.target)} · {m.window_days}-day window
+            {deadline ? ` · open until ${fmtDay(deadline)}` : ''}
           </span>
         )}
       </div>
@@ -96,7 +99,7 @@ export const MilestonesPanel = ({ slug, claimed }: { slug: string; claimed: bool
       ) : (
         <ul className={s.msList}>
           {d.items.map((m) => (
-            <MilestoneBar key={m.idx} m={m} />
+            <MilestoneBar key={m.idx} m={m} starts={clock?.starts ?? null} />
           ))}
         </ul>
       )}
@@ -380,9 +383,7 @@ const RecomputeCell = ({ st }: { st: RowState }) => {
 export const SealsPanel = ({ slug }: { slug: string }) => {
   const seals = useSnapshots(slug);
   const list = seals.data?.data ?? [];
-  // A Seal's numbers are that day's daily_metrics row (the payload hashed for it, §6).
-  const metrics = useMetrics(slug, 'all', list.length > 0);
-  const byDay = useMemo(() => new Map((metrics.data?.data ?? []).map((m) => [m.day, m])), [metrics.data]);
+  // The numbers shown are the sealed ones (from the hashed payload), not today's recomputed row.
   const [rows, setRows] = useState<Record<string, RowState>>({});
 
   const recompute = async (date: string) => {
@@ -411,7 +412,8 @@ export const SealsPanel = ({ slug }: { slug: string }) => {
         <Skeleton h={120} />
       ) : list.length === 0 ? (
         <Empty>
-          No Seals yet. Verum writes one per project each day at 00:05 UTC once the registry is live on mainnet (24 Nov).
+          No Seals yet. Verum writes one per claimed project each day at 00:05 UTC, starting the day after it registers on the
+          mainnet registry.
         </Empty>
       ) : (
         <div className={s.sealsBody}>
@@ -424,7 +426,7 @@ export const SealsPanel = ({ slug }: { slug: string }) => {
               </div>
             </div>
           )}
-          <div className={`${s.tableWrap} slab`} data-lenis-prevent>
+          <div className={`${s.tableWrap} slab`} data-lenis-prevent-horizontal>
             <table className={s.table}>
               <thead>
                 <tr>
@@ -445,14 +447,13 @@ export const SealsPanel = ({ slug }: { slug: string }) => {
               </thead>
               <tbody>
                 {list.map((x) => {
-                  const m = byDay.get(x.period_end);
                   const st = rows[x.period_end] ?? { state: 'idle' };
                   return (
                     <tr key={x.period_end}>
                       <td className="mono">{x.period_end}</td>
-                      <td className={`${s.r} num verum`}>{m ? fmtInt(m.organic_dau) : DASH}</td>
-                      <td className={`${s.r} num recorded`}>{m ? fmtInt(m.raw_dau) : DASH}</td>
-                      <td className={`${s.r} num`}>{m ? fmtInt(m.tx_count) : DASH}</td>
+                      <td className={`${s.r} num verum`}>{fmtInt(x.organic_wallets)}</td>
+                      <td className={`${s.r} num recorded`}>{fmtInt(x.raw_wallets)}</td>
+                      <td className={`${s.r} num`}>{fmtInt(x.tx_count)}</td>
                       <td className="mono" title={x.metrics_hash}>
                         {shortHash(x.metrics_hash)}
                       </td>
@@ -518,7 +519,7 @@ export const ContractsPanel = ({ project }: { project: ProjectDto | null }) => (
     ) : project.contracts.length === 0 ? (
       <Empty>No contracts yet.</Empty>
     ) : (
-      <div className={`${s.tableWrap} slab`} data-lenis-prevent>
+      <div className={`${s.tableWrap} slab`} data-lenis-prevent-horizontal>
         <table className={s.table}>
           <thead>
             <tr>

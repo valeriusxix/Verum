@@ -38,12 +38,16 @@ export const useMediaQuery = (query: string): boolean =>
     () => false,
   );
 
-/** Width of an element, tracked with ResizeObserver. */
+/**
+ * Width of an element, tracked with ResizeObserver. `ref` is a callback ref, so it follows the
+ * element when it is unmounted and mounted again (e.g. the chart after "View as table").
+ */
 export const useElementWidth = <T extends HTMLElement>() => {
-  const ref = useRef<T | null>(null);
   const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: T | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
     if (!el) return;
     setWidth(el.getBoundingClientRect().width);
     const ro = new ResizeObserver((entries) => {
@@ -51,8 +55,9 @@ export const useElementWidth = <T extends HTMLElement>() => {
       if (w !== undefined) setWidth(w);
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    observer.current = ro;
   }, []);
+  useEffect(() => () => observer.current?.disconnect(), []);
   return { ref, width };
 };
 

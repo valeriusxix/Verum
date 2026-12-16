@@ -43,7 +43,6 @@ const Footer = () => (
                 <a href={`${REGISTRY.explorer}/address/${REGISTRY.address}`} target="_blank" rel="noreferrer" className={s.footLink}>
                   {REGISTRY.network === 'mainnet' ? 'QIE mainnet' : 'QIE testnet'} <ExtIcon />
                 </a>
-                {REGISTRY.network === 'testnet' && <span className="muted"> · mainnet deploy 24 Nov</span>}
               </>
             ) : (
               <span className="muted">not deployed</span>

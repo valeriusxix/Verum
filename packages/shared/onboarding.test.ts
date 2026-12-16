@@ -10,6 +10,7 @@ import {
   toMilestoneArgs,
 } from './onboarding';
 import { decodeMilestoneMetric } from './registry';
+import { projectMetadataSchema, safeHttpUrl } from './schemas';
 
 test('milestone targets: counts and USD as integers, D7 in basis points', () => {
   assert.equal(encodeMilestoneTarget('organic_wau', 25), 25n);
@@ -71,4 +72,13 @@ test('ownership proof message binds contract, project, owner and registry, check
   assert.ok(msg.includes('0x08cd2e72e156D8563B4351eb4065C262A9f553Ef'));
   assert.ok(msg.includes('"qiedex" (#7), owned by 0x7bb1c5aaB342892829e7d845bF094CA4a3a12465'));
   assert.ok(msg.endsWith('Registry: 0xF5B151fCcf3C4b79345643f634f29A584d461390\nChain: 1983'));
+});
+
+test('metadata links: only http(s); a bad link is dropped without losing the rest (16 Dec review)', () => {
+  assert.equal(safeHttpUrl('javascript:alert(1)'), null);
+  assert.equal(safeHttpUrl('data:text/html,<b>x</b>'), null);
+  assert.equal(safeHttpUrl('https://verum.example/p'), 'https://verum.example/p');
+  assert.equal(projectMetadataSchema.safeParse({ name: 'x', track: 5, site: 'javascript:alert(1)' }).success, false);
+  const m = decodeMetadataURI(JSON.stringify({ name: 'Proj', track: 5, site: 'javascript:alert(1)', repo: 'https://github.com/a/b', logo: 7 }));
+  assert.deepEqual(m, { name: 'Proj', track: 5, repo: 'https://github.com/a/b', team_wallets: [] });
 });

@@ -7,6 +7,8 @@ const envSchema = z.object({
     .optional()
     .transform((s) => (s && s.trim() !== '' ? s.trim() : undefined)),
   PORT: z.coerce.number().int().positive().default(8787),
+  /** Proxies in front of the API that append to X-Forwarded-For (Railway: 1). 0 = use the socket address. */
+  TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(1),
   VERUM_NETWORK: z.enum(['mainnet', 'testnet']).default('mainnet'),
   /** Registry that ownership proofs are bound to (same rule as the worker: defaults to VERUM_NETWORK). */
   REGISTRY_NETWORK: z.enum(['mainnet', 'testnet']).optional(),

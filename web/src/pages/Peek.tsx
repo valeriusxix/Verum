@@ -64,7 +64,7 @@ const PeekBody = ({ address }: { address: `0x${string}` }) => {
             </a>
             {peek.info && (
               <>
-                <span className="chip">{peek.info.isContract ? 'contract' : 'wallet'}</span>
+                {peek.info.isContract !== null && <span className="chip">{peek.info.isContract ? 'contract' : peek.info.unknown ? 'no activity' : 'wallet'}</span>}
                 {peek.info.isContract && <span className="chip">{peek.info.isVerified ? 'verified source' : 'unverified source'}</span>}
                 {peek.info.creator && (
                   <span className="muted">
@@ -77,7 +77,10 @@ const PeekBody = ({ address }: { address: `0x${string}` }) => {
         </div>
       </header>
 
-      {peek.info && !peek.info.isContract && (
+      {peek.info?.unknown && (
+        <p className={`${s.note} muted`}>The QIE explorer has never seen this address: no contract and no transactions yet.</p>
+      )}
+      {peek.info && peek.info.isContract === false && !peek.info.unknown && (
         <p className={`${s.note} muted`}>This address is a wallet, not a contract. Peek counts calls into an address, so expect few or none.</p>
       )}
 

@@ -282,7 +282,7 @@ const ForBuilders = () => {
           <h3 className={s.h3}>Developers</h3>
           <p className="muted">A public JSON API and a README badge.</p>
           <div className={s.snippet}>
-            <code className="mono" data-lenis-prevent>
+            <code className="mono" data-lenis-prevent-horizontal>
               {snippet}
             </code>
             <button type="button" className="btn btn-sm" onClick={() => void copy(snippet)}>

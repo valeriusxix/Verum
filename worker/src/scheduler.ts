@@ -8,6 +8,27 @@
 import { MAX_CONCURRENT_BACKFILLS } from '@verum/shared';
 import { syncContract, type SyncDeps } from './ingest/sync';
 
+/** A backfill that failed waits this long before it is tried again (16 Dec review). */
+export const BACKFILL_RETRY_MS = 15 * 60_000;
+
+export interface BackfillCandidate {
+  address: string;
+  status: string | null;
+  updated_at: Date | null;
+}
+
+/**
+ * Never-synced contracts in the order to start them. Pure. A contract whose last attempt failed
+ * waits BACKFILL_RETRY_MS, then goes behind every contract that hasn't failed, least recently tried
+ * first, so a few contracts that keep failing can't hold the only backfill slots forever.
+ */
+export const backfillOrder = (rows: readonly BackfillCandidate[], nowMs: number): string[] =>
+  rows
+    .filter((r) => r.status !== 'error' || r.updated_at === null || nowMs - r.updated_at.getTime() >= BACKFILL_RETRY_MS)
+    .map((r, i) => ({ r, i, failed: r.status === 'error' ? 1 : 0, at: r.updated_at?.getTime() ?? 0 }))
+    .sort((a, b) => a.failed - b.failed || (a.failed ? a.at - b.at : a.i - b.i))
+    .map((x) => x.r.address);
+
 export class Scheduler {
   private readonly inFlight = new Set<string>();
   private backfills = 0;
@@ -21,14 +42,18 @@ export class Scheduler {
     this.ticking = true;
     try {
       const head = await this.d.api.indexedHead({ priority: 'high' });
-      const contracts = await this.d.sql<{ address: string; last_synced_block: string | null }[]>`
-        select address, last_synced_block from contracts order by last_synced_block nulls first, address`;
+      const contracts = await this.d.sql<
+        { address: string; last_synced_block: string | null; status: string | null; updated_at: Date | null }[]
+      >`
+        select c.address, c.last_synced_block, sp.status, sp.updated_at
+        from contracts c left join sync_progress sp on sp.contract = c.address
+        order by c.last_synced_block nulls first, c.address`;
 
-      for (const c of contracts) {
-        if (c.last_synced_block !== null || this.inFlight.has(c.address)) continue;
+      const waiting = contracts.filter((c) => c.last_synced_block === null && !this.inFlight.has(c.address));
+      for (const address of backfillOrder(waiting, Date.now())) {
         if (this.backfills >= MAX_CONCURRENT_BACKFILLS) break;
         this.backfills++;
-        void this.run(c.address, head, 'high').finally(() => this.backfills--);
+        void this.run(address, head, 'high').finally(() => this.backfills--);
       }
 
       for (const c of contracts) {

@@ -57,7 +57,10 @@ export interface AttesterDeps {
   log: Logger;
   registry: { network: QieNetwork; address: Hex };
   /** Registry-network clients. */
-  publicClient: Pick<PublicClient, 'readContract' | 'simulateContract' | 'waitForTransactionReceipt' | 'getBalance' | 'request'>;
+  publicClient: Pick<
+    PublicClient,
+    'readContract' | 'simulateContract' | 'waitForTransactionReceipt' | 'getBalance' | 'request' | 'getTransactionReceipt' | 'getTransaction'
+  >;
   wallet: WalletClient;
   /** Warn below this balance (QIE). */
   minBalanceQie: number | null;
@@ -88,7 +91,7 @@ type AttesterCall =
  * for a Seal. Every Seal ran out of gas (96 reverted txs). So the limit is always set by us, and
  * the raw RPC method is called so no viem helper can route it through eth_fillTransaction.
  */
-const sendRegistryTx = async (d: AttesterDeps, call: AttesterCall): Promise<Hex> => {
+const sendRegistryTx = async (d: AttesterDeps, call: AttesterCall, onSent?: (hash: Hex) => Promise<void>): Promise<Hex> => {
   if (reverts >= MAX_REVERTS) throw new Error(`attester stopped after ${reverts} reverted txs`);
   const account = d.wallet.account!;
   await d.publicClient.simulateContract({ account, address: d.registry.address, abi: verumRegistryAbi, ...call } as never);
@@ -97,12 +100,31 @@ const sendRegistryTx = async (d: AttesterDeps, call: AttesterCall): Promise<Hex>
     await d.publicClient.request({ method: 'eth_estimateGas', params: [{ from: account.address, to: d.registry.address, data }] }),
   );
   const tx = await d.wallet.sendTransaction({ account, chain: d.wallet.chain, to: d.registry.address, data, gas: withGasHeadroom(estimate) });
+  // Recorded before waiting: if the receipt wait times out, the next pass knows a tx is in flight.
+  await onSent?.(tx);
   const receipt = await d.publicClient.waitForTransactionReceipt({ hash: tx, timeout: 180_000 });
   if (receipt.status !== 'success') {
     reverts++;
     throw new Error(`${call.functionName} tx reverted (${reverts}/${MAX_REVERTS}): ${tx}, gas used ${receipt.gasUsed}`);
   }
   return tx;
+};
+
+export type SentTxState = 'success' | 'reverted' | 'pending' | 'dropped';
+
+/** What became of a tx we broadcast earlier. */
+export const sentTxState = async (d: Pick<AttesterDeps, 'publicClient'>, hash: Hex): Promise<SentTxState> => {
+  try {
+    const r = await d.publicClient.getTransactionReceipt({ hash });
+    return r.status === 'success' ? 'success' : 'reverted';
+  } catch {
+    try {
+      await d.publicClient.getTransaction({ hash });
+      return 'pending';
+    } catch {
+      return 'dropped';
+    }
+  }
 };
 
 /** Milestone deadline: the clock starts on the winners' date (§5.5). Pure. */
@@ -188,9 +210,9 @@ export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {
   let sealed = 0;
   for (const p of projects) {
     try {
-      const [done] = await d.sql`
-        select 1 from snapshots where project_id = ${p.id} and period_end = ${dayStr} and tx_hash is not null`;
-      if (done) continue;
+      const [row] = await d.sql<{ tx_hash: string | null; sent_tx: string | null }[]>`
+        select tx_hash, sent_tx from snapshots where project_id = ${p.id} and period_end = ${dayStr}`;
+      if (row?.tx_hash) continue;
       const id = BigInt(p.onchain_id);
       const last = await d.publicClient.readContract({
         address: d.registry.address,
@@ -199,6 +221,24 @@ export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {
         args: [id],
       });
       if (last >= periodEnd) continue; // sealed on-chain already (the listener fills tx_hash)
+
+      // A Seal tx from an earlier pass that never confirmed (e.g. the receipt wait timed out):
+      // never send a second one, and never rewrite the payload its hash was computed from.
+      if (row?.sent_tx) {
+        const state = await sentTxState(d, row.sent_tx as Hex);
+        if (state === 'success') {
+          await d.sql`update snapshots set tx_hash = ${row.sent_tx} where project_id = ${p.id} and period_end = ${dayStr}`;
+          sealed++;
+          continue;
+        }
+        if (state === 'pending') {
+          d.log.info('seal waits: earlier tx still pending', { slug: p.slug, day: dayStr, tx: row.sent_tx });
+          continue;
+        }
+        // reverted or dropped: nothing is on-chain for this day, so it can be sealed afresh.
+        d.log.warn('earlier seal tx did not land; sealing again', { slug: p.slug, day: dayStr, tx: row.sent_tx, state });
+        await d.sql`update snapshots set sent_tx = null where project_id = ${p.id} and period_end = ${dayStr} and tx_hash is null`;
+      }
 
       endBlock ??= await lastBlockOfDay(d.api, day);
       if (!(await projectComplete(d.sql, p.id, endBlock))) {
@@ -219,12 +259,15 @@ export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {
         insert into snapshots (project_id, period_end, metrics_hash, payload)
         values (${p.id}, ${dayStr}, ${hash}, ${d.sql.json(payload as never)})
         on conflict (project_id, period_end) do update set metrics_hash = excluded.metrics_hash, payload = excluded.payload
-        where snapshots.tx_hash is null`;
+        where snapshots.tx_hash is null and snapshots.sent_tx is null`;
 
-      const tx = await sendRegistryTx(d, {
-        functionName: 'snapshot',
-        args: [id, periodEnd, hash, daily.organic_dau, daily.raw_dau, daily.tx_count],
-      });
+      const tx = await sendRegistryTx(
+        d,
+        { functionName: 'snapshot', args: [id, periodEnd, hash, daily.organic_dau, daily.raw_dau, daily.tx_count] },
+        async (sent) => {
+          await d.sql`update snapshots set sent_tx = ${sent.toLowerCase()} where project_id = ${p.id} and period_end = ${dayStr}`;
+        },
+      );
       await d.sql`update snapshots set tx_hash = ${tx.toLowerCase()} where project_id = ${p.id} and period_end = ${dayStr}`;
       sealed++;
       d.log.info('sealed', { slug: p.slug, day: dayStr, hash, tx, organic: daily.organic_dau, raw: daily.raw_dau, txs: daily.tx_count });
@@ -236,6 +279,9 @@ export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {
 };
 
 // ---------------------------------------------------------------- milestones
+
+/** markMilestone txs sent but not confirmed yet, by `projectId:idx`. The listener fills reached_at once mined. */
+const milestoneInFlight = new Map<string, Hex>();
 
 export const markMilestones = async (d: AttesterDeps, nowMs = Date.now()) => {
   const rows = await d.sql<
@@ -263,8 +309,18 @@ export const markMilestones = async (d: AttesterDeps, nowMs = Date.now()) => {
       continue;
     }
     if (value < target) continue;
+    const key = `${m.project_id}:${m.idx}`;
+    const earlier = milestoneInFlight.get(key);
+    if (earlier) {
+      const state = await sentTxState(d, earlier);
+      if (state === 'pending' || state === 'success') continue; // don't send a second one
+      milestoneInFlight.delete(key);
+    }
     try {
-      const tx = await sendRegistryTx(d, { functionName: 'markMilestone', args: [BigInt(m.onchain_id), m.idx, value] });
+      const tx = await sendRegistryTx(d, { functionName: 'markMilestone', args: [BigInt(m.onchain_id), m.idx, value] }, async (sent) => {
+        milestoneInFlight.set(key, sent);
+      });
+      milestoneInFlight.delete(key);
       await d.sql`
         update milestones set reached_at = now(), reached_tx = ${tx.toLowerCase()}
         where project_id = ${m.project_id} and idx = ${m.idx} and reached_at is null`;

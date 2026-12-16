@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect, type ReactNode } from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import { Suspense, lazy, useEffect, useRef, type ReactNode } from 'react';
+import { Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { Landing } from './pages/Landing';
 
@@ -17,12 +17,60 @@ const RouteFallback = () => (
   </div>
 );
 
-const ScrollToTop = () => {
-  const { pathname } = useLocation();
-  // Block body: recent Chromium returns a Promise from scrollTo, which React would take as a cleanup.
+/** Scroll position per history entry (location.key), for Back / Forward. */
+const scrollPositions = new Map<string, number>();
+
+/**
+ * New page (link, form): start at the top. Back / Forward (POP): return to where that page was. The
+ * page's data and lazy chunk may still be loading, so the restore retries until the document is tall
+ * enough, for up to 1.5 s, and gives up as soon as the user scrolls.
+ */
+const ScrollManager = () => {
+  const location = useLocation();
+  const navType = useNavigationType();
+
   useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [pathname]);
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+  }, []);
+
+  // Saved while rendering the NEW location, before React swaps the page: window.scrollY is still the
+  // old page's position here (once the shorter new page is in, the browser clamps it).
+  const prevKey = useRef(location.key);
+  if (prevKey.current !== location.key) {
+    scrollPositions.set(prevKey.current, window.scrollY);
+    prevKey.current = location.key;
+  }
+
+  useEffect(() => {
+    const target = navType === 'POP' ? (scrollPositions.get(location.key) ?? 0) : 0;
+    if (target === 0) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    let raf = 0;
+    let cancelled = false;
+    const until = performance.now() + 1500;
+    const stop = () => {
+      cancelled = true;
+    };
+    window.addEventListener('wheel', stop, { passive: true, once: true });
+    window.addEventListener('touchstart', stop, { passive: true, once: true });
+    window.addEventListener('keydown', stop, { once: true });
+    const tryRestore = () => {
+      if (cancelled) return;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      window.scrollTo(0, Math.min(target, max));
+      if (max < target && performance.now() < until) raf = requestAnimationFrame(tryRestore);
+    };
+    tryRestore();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchstart', stop);
+      window.removeEventListener('keydown', stop);
+    };
+  }, [location.key, navType]);
   return null;
 };
 
@@ -35,7 +83,7 @@ const Page = ({ children }: { children: ReactNode }) => (
 export function App() {
   return (
     <>
-      <ScrollToTop />
+      <ScrollManager />
       <Routes>
         <Route
           path="/"

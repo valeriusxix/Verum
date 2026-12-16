@@ -56,6 +56,8 @@ export interface ProjectListItem {
   name: string;
   track: number | null;
   claimed: boolean;
+  /** Claimed, and every contract's creator is the owner or signed a proof for this owner. */
+  owner_verified: boolean;
   logo_url: string | null;
   contracts: number;
   organic_wau: number | null;
@@ -189,6 +191,10 @@ export interface SnapshotListItem {
   period_end: string;
   metrics_hash: string;
   tx_hash: string | null;
+  /** The numbers that were sealed (from the hashed payload), not today's recomputed row. */
+  organic_wallets: number | null;
+  raw_wallets: number | null;
+  tx_count: number | null;
 }
 
 /** GET /v1/seals/latest (owner decision 27 Nov): newest on-chain Seals across all projects. */

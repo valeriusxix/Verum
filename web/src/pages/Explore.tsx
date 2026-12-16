@@ -80,7 +80,15 @@ const useWindowedRows = (count: number, enabled: boolean, anchor: RefObject<HTML
 
 const Status = ({ p }: { p: ProjectListItem }) =>
   p.claimed ? (
-    <span className="chip chip-verum">Claimed</span>
+    p.owner_verified ? (
+      <span className="chip chip-verum" title="Every contract’s creator is the owner, or signed a proof for this owner">
+        Claimed
+      </span>
+    ) : (
+      <span className="chip chip-noise" title="Claimed by a wallet that didn’t deploy every contract listed. Not yet proven by the contract creators.">
+        Claimed · unverified
+      </span>
+    )
   ) : (
     <Link to={`/claim/${p.slug}`} className={s.claim}>
       Unclaimed — is this yours?
@@ -217,10 +225,12 @@ export default function Explore() {
                   <Skeleton h={88} />
                 </li>
               ))
-            : rows.slice(0, cardLimit).map((p, i) => (
+            : rows.slice(0, cardLimit).map((p) => (
                 <li key={p.slug} className={`${s.card} slab`}>
                   <div className={s.cardHead}>
-                    <span className="muted num mono">#{i + 1}</span>
+                    <span className="muted num mono" title="Rank by Verum WAU">
+                      #{p.rank}
+                    </span>
                     <Link to={`/p/${p.slug}`} className={s.name}>
                       {p.name}
                     </Link>
@@ -251,6 +261,11 @@ export default function Explore() {
                   <Status p={p} />
                 </li>
               ))}
+          {!projects.isPending && rows.length === 0 && (
+            <li>
+              <Empty>{total === 0 ? 'No projects indexed yet.' : 'No projects match.'}</Empty>
+            </li>
+          )}
           {!projects.isPending && rows.length > cardLimit && (
             <li>
               <button type="button" className="btn" onClick={() => setCardLimit((n) => n + 50)}>
@@ -260,7 +275,7 @@ export default function Explore() {
           )}
         </ul>
       ) : (
-        <div className={`${s.tableWrap} slab`} data-lenis-prevent>
+        <div className={`${s.tableWrap} slab`} data-lenis-prevent-horizontal>
           <table className={s.table}>
             <caption className="visually-hidden">
               Projects ranked by {COLUMNS.find((c) => c.key === sort.key)?.label}, {sort.dir === 'desc' ? 'descending' : 'ascending'}
@@ -294,9 +309,11 @@ export default function Explore() {
                   </tr>
                 ))}
               {start > 0 && <tr style={{ height: start * ROW_H }} aria-hidden="true" />}
-              {rows.slice(start, end).map((p, i) => (
+              {rows.slice(start, end).map((p) => (
                 <tr key={p.slug}>
-                  <td className={`${s.numCol} muted num mono`}>{start + i + 1}</td>
+                  <td className={`${s.numCol} muted num mono`} title="Rank by Verum WAU">
+                    {p.rank}
+                  </td>
                   <td>
                     <Link to={`/p/${p.slug}`} className={s.name}>
                       {p.name}

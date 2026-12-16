@@ -129,16 +129,22 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const lastBlock = Math.max(...contracts.map((c) => Number(c.last_synced_block)));
   const teamWallets = (await d.sql<{ address: string }[]>`
     select address from team_wallets where project_id = ${projectId} order by address`).map((r) => r.address);
-  const inputsKey = rollupInputsKey(project?.owner_address ?? null, teamWallets, contracts);
+  // What the metrics are computed from. last_synced_block moves every sync even when nothing
+  // happened, so it can't tell "changed" from "unchanged"; this fingerprint can: new or re-org'd
+  // rows change the count / max block, and resolved top-level senders change the origin count.
+  const [fp] = await d.sql<{ n: string; origins: string; nonces: string; max: string | null }[]>`
+    select count(*)::text as n, count(origin_addr)::text as origins, count(nonce)::text as nonces, max(block)::text as max
+    from txs where contract in ${d.sql(contracts.map((c) => c.address))}`;
+  const dataKey = `${fp?.n ?? 0}:${fp?.origins ?? 0}:${fp?.nonces ?? 0}:${fp?.max ?? ''}`;
+  const inputsKey = `${rollupInputsKey(project?.owner_address ?? null, teamWallets, contracts)}|${dataKey}`;
 
-  // Skip if nothing new was synced, the inputs (owner, team, contracts) are the same and the last
-  // rollup is recent (the windows barely moved).
+  // Skip if the stored rows, the inputs (owner, team, contracts) and the data fingerprint are the
+  // same and the last rollup is recent (the windows barely moved).
   const [prev] = await d.sql<{ last_block: string | null; as_of: Date; inputs_key: string | null }[]>`
     select last_block::text, as_of, inputs_key from project_stats where project_id = ${projectId}`;
   if (
     !opts.force &&
     prev &&
-    Number(prev.last_block) === lastBlock &&
     prev.inputs_key === inputsKey &&
     nowMs - prev.as_of.getTime() < STALE_ROLLUP_MS
   ) {

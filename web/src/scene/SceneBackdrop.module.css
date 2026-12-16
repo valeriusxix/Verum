@@ -6,7 +6,9 @@
 }
 .landing {
   position: fixed;
-  inset: 0;
+  /* 40 px taller than the viewport: the landing parallax lifts this layer by up to 40 px, and the
+     bottom edge must not come into view. */
+  inset: 0 0 -40px 0;
   -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.95) 45%, rgb(0 0 0 / 0.35) 100%);
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / 0.95) 45%, rgb(0 0 0 / 0.35) 100%);
   will-change: transform;

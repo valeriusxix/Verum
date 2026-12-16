@@ -18,10 +18,11 @@ export const queryClient = new QueryClient({
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: ({ signal }) => api.allProjects(signal) });
 
 /** `awaitingClaim`: just registered; poll every 5 s until the registry listener has the claim. */
-export const useProject = (slug: string, awaitingClaim = false) =>
+export const useProject = (slug: string, awaitingClaim = false, enabled = true) =>
   useQuery({
     queryKey: ['project', slug],
     queryFn: ({ signal }) => api.project(slug, signal),
+    enabled: enabled && slug !== '',
     refetchInterval: (q) => (awaitingClaim && !q.state.data?.data.claimed ? 5_000 : false),
   });
 
@@ -42,8 +43,8 @@ export const useFlags = (slug: string, flag?: WalletFlag, enabled = true) =>
 export const useMilestones = (slug: string) =>
   useQuery({ queryKey: ['milestones', slug], queryFn: ({ signal }) => api.milestones(slug, signal) });
 
-export const useSnapshots = (slug: string) =>
-  useQuery({ queryKey: ['snapshots', slug], queryFn: ({ signal }) => api.snapshots(slug, signal) });
+export const useSnapshots = (slug: string, enabled = true) =>
+  useQuery({ queryKey: ['snapshots', slug], queryFn: ({ signal }) => api.snapshots(slug, signal), enabled: enabled && slug !== '' });
 
 /** Polls every 5 s while a backfill runs (the API caches /sync for 5 s). */
 export const useSync = (slug: string, enabled: boolean) =>

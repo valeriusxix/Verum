@@ -30,6 +30,7 @@ import {
   type ChainActivityDto,
   type SealFeedItem,
   KNOWN_SYSTEM_ADDRESSES,
+  safeHttpUrl,
   type QieNetwork,
 } from '@verum/shared';
 import type { Sql } from './db';
@@ -157,6 +158,13 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
       const rows = await sql`
         select p.slug, p.name, p.track, p.claimed, p.logo_url,
           (select count(*)::int from contracts c where c.project_id = p.id) as contracts,
+          (p.claimed and p.owner_address is not null
+            and exists (select 1 from contracts c where c.project_id = p.id)
+            and not exists (
+              select 1 from contracts c where c.project_id = p.id
+                and c.creator_address is distinct from p.owner_address
+                and not exists (select 1 from ownership_proofs op
+                                where op.project_id = p.id and op.contract = c.address and op.owner = p.owner_address))) as owner_verified,
           s.organic_wau, s.raw_wau, s.growth_7d, s.d7_retention_30d, s.verum_score, s.score_provisional
         from projects p left join project_stats s on s.project_id = p.id
         where ${p.track === undefined ? sql`true` : sql`p.track = ${p.track}`}
@@ -168,7 +176,8 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
         name: r.name,
         track: num(r.track),
         claimed: r.claimed,
-        logo_url: r.logo_url,
+        owner_verified: Boolean(r.owner_verified),
+        logo_url: safeHttpUrl(r.logo_url),
         contracts: r.contracts,
         organic_wau: num(r.organic_wau),
         raw_wau: num(r.raw_wau),
@@ -211,9 +220,10 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
         owner_address: p.owner_address,
         onchain_project_id: num(p.onchain_project_id),
         claimed: p.claimed,
-        website: p.website,
-        repo: p.repo,
-        logo_url: p.logo_url,
+        // Links stored before the http(s)-only rule are dropped here, never rendered (16 Dec review).
+        website: safeHttpUrl(p.website),
+        repo: safeHttpUrl(p.repo),
+        logo_url: safeHttpUrl(p.logo_url),
         created_at: iso(p.created_at)!,
         contracts: contracts.map(
           (c): ContractDto => ({
@@ -309,9 +319,21 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
     },
 
     async snapshots(projectId) {
-      return (await sql`
-        select period_end::text, metrics_hash, tx_hash from snapshots
-        where project_id = ${projectId} order by period_end desc`) as unknown as SnapshotListItem[];
+      // Wallet and tx counts come from the sealed payload: the daily row is recomputed every 10 min.
+      const rows = await sql`
+        select period_end::text, metrics_hash, tx_hash,
+          (payload->'daily_metrics'->>'organic_dau')::int as organic_wallets,
+          (payload->'daily_metrics'->>'raw_dau')::int as raw_wallets,
+          (payload->'daily_metrics'->>'tx_count')::int as tx_count
+        from snapshots where project_id = ${projectId} order by period_end desc`;
+      return rows.map((r) => ({
+        period_end: r.period_end,
+        metrics_hash: r.metrics_hash,
+        tx_hash: r.tx_hash,
+        organic_wallets: num(r.organic_wallets),
+        raw_wallets: num(r.raw_wallets),
+        tx_count: num(r.tx_count),
+      }));
     },
 
     async snapshot(projectId, date) {
@@ -319,7 +341,17 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
         select period_end::text, metrics_hash, tx_hash, payload from snapshots
         where project_id = ${projectId} and period_end = ${date}`;
       if (!r) return null;
-      return { ...(r as unknown as SnapshotListItem), payload: r.payload, canonical: canonicalJson(r.payload as CanonicalValue) };
+      const daily = ((r.payload as { daily_metrics?: Record<string, unknown> } | null)?.daily_metrics ?? {}) as Record<string, unknown>;
+      return {
+        period_end: r.period_end,
+        metrics_hash: r.metrics_hash,
+        tx_hash: r.tx_hash,
+        organic_wallets: num(daily.organic_dau),
+        raw_wallets: num(daily.raw_dau),
+        tx_count: num(daily.tx_count),
+        payload: r.payload,
+        canonical: canonicalJson(r.payload as CanonicalValue),
+      };
     },
 
     async sync(projectId) {
@@ -332,10 +364,12 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
     async latestSeals(limit) {
       const rows = await sql`
         select p.slug, p.name, s.period_end::text, s.metrics_hash, s.tx_hash,
-          coalesce(d.organic_dau, 0) as organic_wallets, coalesce(d.raw_dau, 0) as raw_wallets, coalesce(d.tx_count, 0) as tx_count
+          -- the sealed numbers, exactly as hashed (not today's recomputed daily row)
+          coalesce((s.payload->'daily_metrics'->>'organic_dau')::int, 0) as organic_wallets,
+          coalesce((s.payload->'daily_metrics'->>'raw_dau')::int, 0) as raw_wallets,
+          coalesce((s.payload->'daily_metrics'->>'tx_count')::int, 0) as tx_count
         from snapshots s
         join projects p on p.id = s.project_id
-        left join daily_metrics d on d.project_id = s.project_id and d.day = s.period_end
         where s.tx_hash is not null
         order by s.period_end desc, p.name
         limit ${limit}`;

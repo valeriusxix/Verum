@@ -15,7 +15,7 @@
  *
  * Camera: slow drift (≤ 2 units, 40 s loop). On the landing page, `sceneBus.progress` (set by
  * ScrollTrigger) scrubs it through 3 keyframes. Performance: DPR ≤ 1.5, low-power GPU on mobile,
- * loop stops when hidden/offscreen (caller), and if the first 60 frames average > 22 ms it drops to
+ * loop stops when hidden/offscreen (caller), and if 60 frames (after a 60-frame warm-up) average > 22 ms it drops to
  * 400 particles and halves the terrain segments.
  */
 import {
@@ -426,6 +426,9 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
   let last = 0;
   const frameTimes: number[] = [];
   let probed = false;
+  /** Frames to skip before measuring: the first ones include shader warm-up and page-load work. */
+  const WARMUP_FRAMES = 60;
+  let warmup = WARMUP_FRAMES;
   const degrade = () => {
     capacity = Math.min(capacity, 400);
     for (let i = capacity; i < MAX; i++) {
@@ -442,7 +445,8 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
     const dt = last ? Math.min(0.1, (now - last) / 1000) : 1 / 60;
-    if (last && !probed) {
+    if (last && !probed && warmup > 0) warmup--;
+    else if (last && !probed) {
       frameTimes.push(now - last);
       if (frameTimes.length >= 60) {
         probed = true;
@@ -485,6 +489,11 @@ export const createScene = async (container: HTMLElement, opts: SceneOptions): P
       if (running) return;
       running = true;
       last = 0;
+      // A pause (hidden tab, offscreen) breaks the timing run: measure afresh after a warm-up.
+      if (!probed) {
+        frameTimes.length = 0;
+        warmup = WARMUP_FRAMES;
+      }
       raf = requestAnimationFrame(frame);
     },
     dispose() {

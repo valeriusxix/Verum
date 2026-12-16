@@ -455,6 +455,7 @@
 /* ---------------------------------------------------------------- tables (Seals, contracts) */
 
 .tableWrap {
+  position: relative;
   overflow-x: auto;
 }
 .table {

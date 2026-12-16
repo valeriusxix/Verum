@@ -46,7 +46,14 @@ export const startFeed = (o: FeedOptions) => {
       if (!res.ok) return;
       const txs = parse(await res.json()).filter((t) => !seen.has(t.hash));
       txs.forEach((t) => seen.add(t.hash));
-      if (seen.size > 5_000) seen.clear();
+      // Forget the OLDEST hashes only (a Set iterates in insertion order). Clearing everything made
+      // the txs still on the explorer's front page rain down a second time.
+      if (seen.size > 5_000) {
+        for (const h of seen) {
+          if (seen.size <= 2_500) break;
+          seen.delete(h);
+        }
+      }
       const batch = first ? txs.slice(0, FIRST_BATCH) : txs;
       first = false;
       batch.reverse().forEach((t, i) => {

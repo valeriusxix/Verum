@@ -30,6 +30,7 @@
 }
 
 .tableWrap {
+  position: relative; /* contains absolutely positioned bits, so they can't widen the page */
   overflow-x: auto;
 }
 
@@ -194,5 +195,17 @@
   }
   .controls .select {
     flex: 1;
+  }
+}
+
+/* Kept last so it overrides the base rules above. Wide enough for the whole table: no horizontal scroller, so the header can stick under the site
+   header while the page scrolls (an overflow container would trap position: sticky). */
+@media (min-width: 960px) {
+  .tableWrap {
+    overflow: visible;
+  }
+  .table th {
+    top: var(--header-h);
+    z-index: 1;
   }
 }

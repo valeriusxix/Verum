@@ -8,7 +8,10 @@ import { createPgRepo } from './repo';
 const env = loadEnv();
 const sql = createDb(env.DATABASE_URL, env.DATABASE_CA_CERT);
 const registryNetwork = env.REGISTRY_NETWORK ?? env.VERUM_NETWORK;
-const app = createApp(createPgRepo(sql, registryNetwork), { registry: resolveRegistry(registryNetwork, env.REGISTRY_ADDRESS) });
+const app = createApp(createPgRepo(sql, registryNetwork), {
+  registry: resolveRegistry(registryNetwork, env.REGISTRY_ADDRESS),
+  trustedProxyHops: env.TRUSTED_PROXY_HOPS,
+});
 
 const server = serve({ fetch: app.fetch, port: env.PORT }, (info) => {
   console.log(`[api] listening on http://localhost:${info.port}`);

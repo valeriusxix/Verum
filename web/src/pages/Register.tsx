@@ -324,6 +324,8 @@ const slotInput = (sl: Slot): MilestoneInput | 'none' | string => {
   const w = Number(sl.window);
   if (!sl.target.trim() || !Number.isFinite(t) || t <= 0) return 'Target must be a positive number.';
   if (sl.metric === 'd7_retention' && t > 100) return 'D7 retention is a percentage (0–100).';
+  // The registry stores D7 in basis points (0.01%): anything smaller rounds to 0, which it rejects.
+  if (sl.metric === 'd7_retention' && Math.round(t * 100) < 1) return 'D7 retention target must be at least 0.01%.';
   if (sl.metric !== 'd7_retention' && !Number.isInteger(t)) return 'Target must be a whole number.';
   if (!Number.isInteger(w) || w < 1 || w > 3650) return 'Window must be 1–3650 days.';
   return { metric: sl.metric, target: sl.metric === 'd7_retention' ? t / 100 : t, window_days: w };
@@ -443,7 +445,10 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   const parsedContracts = contracts.map((r) => parseAddress(r.value));
   const dupes = new Set(parsedContracts.filter((a, i) => a && parsedContracts.indexOf(a) !== i));
   const contractList = [...new Set(parsedContracts.filter((a): a is string => a !== null))];
-  const contractsBlocked = contracts.some((r) => (verdicts[r.key] ?? 'checking') === 'block' || (verdicts[r.key] ?? 'checking') === 'checking');
+  // An empty row is ignored (it isn't sent), so it never blocks the form.
+  const contractsBlocked = contracts.some(
+    (r) => r.value.trim() !== '' && ((verdicts[r.key] ?? 'checking') === 'block' || (verdicts[r.key] ?? 'checking') === 'checking'),
+  );
   const setVerdict = useMemo(() => {
     const cache = new Map<number, (v: ContractVerdict) => void>();
     return (key: number) => {
@@ -505,12 +510,19 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   const submit = async () => {
     if (!REGISTRY || !metadataURI || account.status !== 'connected' || problems.length) return;
     const chainId = REGISTRY.chainId as RegistryChainId;
+    let milestoneArgs: ReturnType<typeof toMilestoneArgs>;
+    try {
+      milestoneArgs = toMilestoneArgs(milestones);
+    } catch (e) {
+      setPhase({ k: 'error', message: `Fix the milestones: ${e instanceof Error ? e.message : String(e)}` });
+      return;
+    }
     const request = {
       chainId,
       address: REGISTRY.address,
       abi: verumRegistryAbi,
       functionName: 'registerFull',
-      args: [slug, metadataURI, contractList as Hex[], toMilestoneArgs(milestones)],
+      args: [slug, metadataURI, contractList as Hex[], milestoneArgs],
     } as const;
     let hash: Hex | undefined;
     try {
@@ -698,8 +710,8 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
 
         {testnet && (
           <p className={`${s.msg} ${s.testnet}`}>
-            Until the mainnet registry deploy (24 Nov), registrations are recorded on the QIE <strong>testnet</strong> registry, while Verum
-            measures your <strong>mainnet</strong> contracts. You need a little testnet QIE for gas (
+            This deployment records registrations on the QIE <strong>testnet</strong> registry, while Verum measures your{' '}
+            <strong>mainnet</strong> contracts. You need a little testnet QIE for gas (
             <a href={QIE_TESTNET_FAUCET} target="_blank" rel="noreferrer">
               faucet
             </a>

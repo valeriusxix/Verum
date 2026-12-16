@@ -88,6 +88,8 @@ export const Omnibox = ({ autoFocus = false, size = 'lg' }: { autoFocus?: boolea
     const o = options[active] ?? options[0];
     if (o) return choose(o);
     if (looksLikeAddress(t)) setError('That isn’t a valid address. Paste a 0x… (40 hex characters) or qie1… address.');
+    else if (projects.isPending) setError('Still loading the project list. Try again in a moment, or paste a contract address.');
+    else if (projects.isError) setError('Couldn’t load the project list, so names can’t be searched right now. Paste a contract address instead.');
     else setError(`No project matches “${t}”. Paste a contract address to peek at it.`);
   };
 

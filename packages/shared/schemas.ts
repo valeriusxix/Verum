@@ -205,13 +205,23 @@ export const explorerSmartContractCountersSchema = z.looseObject({
 
 // ---------------------------------------------------------------- registry metadataURI JSON (§6)
 
+/**
+ * A link shown on a project page: http(s) only. `javascript:`, `data:` and other schemes are rejected,
+ * because the page renders these as clickable links and images (16 Dec 2026 review).
+ */
+export const httpUrlSchema = z.url({ protocol: /^https?$/, message: 'expected an http:// or https:// link' });
+
+/** The link if it is a valid http(s) URL, else null. For values stored before httpUrlSchema existed. */
+export const safeHttpUrl = (value: string | null | undefined): string | null =>
+  typeof value === 'string' && httpUrlSchema.safeParse(value).success ? value : null;
+
 /** `metadataURI` JSON: name, track, repo, site, logo, team wallets. */
 export const projectMetadataSchema = z.object({
   name: z.string().min(1).max(80),
   track: trackSchema,
-  repo: z.url().optional(),
-  site: z.url().optional(),
-  logo: z.url().optional(),
+  repo: httpUrlSchema.optional(),
+  site: httpUrlSchema.optional(),
+  logo: httpUrlSchema.optional(),
   team_wallets: z.array(addressSchema).default([]),
 });
 export type ProjectMetadata = z.infer<typeof projectMetadataSchema>;

@@ -26,11 +26,13 @@ export const startLandingMotion = (root: HTMLElement): (() => void) => {
   gsap.ticker.add(tick);
   gsap.ticker.lagSmoothing(0);
 
+  const revealed: HTMLElement[] = [];
   const ctx = gsap.context(() => {
     // Reveals, per section. Panels already in view stay as they are.
     root.querySelectorAll<HTMLElement>('[data-reveal-group]').forEach((group) => {
       const items = [...group.querySelectorAll<HTMLElement>('[data-reveal]')].filter((el) => el.getBoundingClientRect().top > window.innerHeight * 0.8);
       if (!items.length) return;
+      revealed.push(...items);
       gsap.from(items, {
         y: 24,
         opacity: 0,
@@ -77,9 +79,25 @@ export const startLandingMotion = (root: HTMLElement): (() => void) => {
     });
   }, root);
 
+  // Trigger points are measured now, while skeletons may still stand in for data. When the content
+  // changes height (data arrives, fonts load), measure again, or a reveal can fire late or never.
+  let refreshTimer = 0;
+  const ro = new ResizeObserver(() => {
+    window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(() => ScrollTrigger.refresh(), 150);
+  });
+  ro.observe(root);
+  // Printing (or anything else that never scrolls) must still see every panel.
+  const revealAll = () => gsap.set(revealed, { clearProps: 'transform,opacity' });
+  window.addEventListener('beforeprint', revealAll);
+
   return () => {
+    ro.disconnect();
+    window.clearTimeout(refreshTimer);
+    window.removeEventListener('beforeprint', revealAll);
     ctx.revert();
     gsap.ticker.remove(tick);
+    gsap.ticker.lagSmoothing(500, 33); // GSAP's default, turned off above while Lenis drives the ticker
     lenis.destroy();
     sceneBus.progress = 0;
     const scene = document.querySelector<HTMLElement>('[data-scene-layer]');

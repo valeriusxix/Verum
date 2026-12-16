@@ -22,7 +22,10 @@ export interface PeekRow {
 }
 
 export interface PeekInfo {
-  isContract: boolean;
+  /** null when the explorer lookup failed: unknown, not "wallet". */
+  isContract: boolean | null;
+  /** The explorer has never seen this address (404): no code, no txs. */
+  unknown: boolean;
   isVerified: boolean | null;
   creator: string | null;
   name: string | null;
@@ -53,7 +56,7 @@ const getJson = async (url: string, signal: AbortSignal, tries = 3): Promise<unk
     try {
       const res = await fetch(url, { signal });
       if (res.status === 429 || res.status >= 500) throw new Error(`explorer ${res.status}`);
-      if (!res.ok) throw Object.assign(new Error(`explorer ${res.status}`), { fatal: true });
+      if (!res.ok) throw Object.assign(new Error(`explorer ${res.status}`), { fatal: true, status: res.status });
       return await res.json();
     } catch (e) {
       if (signal.aborted || (e as { fatal?: boolean }).fatal || i >= tries - 1) throw e;
@@ -80,20 +83,34 @@ export const usePeek = (address: string): PeekState => {
     setState({ info: null, rows: [], pagesLoaded: 0, done: false, capped: false, error: null });
 
     (async () => {
+      let unknown = false;
       const [addr, counters] = await Promise.all([
-        getJson(`${EXPLORER_API_V2}/addresses/${address}`, signal).then((j) => explorerAddressSchema.safeParse(j)),
+        getJson(`${EXPLORER_API_V2}/addresses/${address}`, signal)
+          .then((j) => explorerAddressSchema.safeParse(j))
+          .catch((e: unknown) => {
+            if (signal.aborted) throw e;
+            // 404 = an address the explorer has never seen: a valid answer ("no calls"), not an error.
+            if ((e as { status?: number }).status === 404) unknown = true;
+            return null;
+          }),
         getJson(`${EXPLORER_API_V2}/addresses/${address}/counters`, signal)
           .then((j) => explorerAddressCountersSchema.safeParse(j))
           .catch(() => null),
       ]);
+      const ok = addr?.success ? addr.data : null;
       const info: PeekInfo = {
-        isContract: addr.success ? addr.data.is_contract : false,
-        isVerified: addr.success ? addr.data.is_verified : null,
-        creator: addr.success ? addr.data.creator_address_hash : null,
-        name: addr.success ? addr.data.name : null,
-        totalTxs: counters?.success ? Number(counters.data.transactions_count) : null,
+        isContract: ok ? ok.is_contract : unknown ? false : null,
+        unknown,
+        isVerified: ok ? ok.is_verified : null,
+        creator: ok ? ok.creator_address_hash : null,
+        name: ok ? ok.name : null,
+        totalTxs: counters?.success ? Number(counters.data.transactions_count) : unknown ? 0 : null,
       };
       setState((s) => ({ ...s, info }));
+      if (unknown) {
+        setState((s) => ({ ...s, pagesLoaded: 1, done: true }));
+        return;
+      }
 
       let rows: PeekRow[] = [];
       for (let page = 1; page <= PAGES; page++) {
