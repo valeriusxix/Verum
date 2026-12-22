@@ -1,0 +1,80 @@
+name: CI
+
+permissions: {}
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 1' # weekly, so the audit job sees new advisories without a commit
+
+jobs:
+  typescript:
+    name: Types, tests, web build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      # For the database tests only: a throwaway server with a throwaway password.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          npm install --global pnpm@12.18.0
+          node --version
+          pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm typecheck
+      - name: Tests
+        run: pnpm -r --if-present test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - name: Web build
+        run: pnpm --filter @verum/web build
+
+  contracts:
+    name: Contracts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          submodules: recursive
+      # Foundry's own npm package at a fixed version, so no third-party action runs here.
+      - name: Install Foundry
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --ignore-scripts --no-save --prefix foundry @foundry-rs/forge-linux-amd64@1.7.1
+          echo "$RUNNER_TEMP/foundry/node_modules/@foundry-rs/forge-linux-amd64/bin" >> "$GITHUB_PATH"
+      # No `forge fmt --check`: the registry source must stay exactly as verified on the explorer.
+      - name: Build
+        run: forge --version && forge build --sizes
+      - name: Tests
+        run: forge test -vvv
+
+  audit:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm audit --audit-level high

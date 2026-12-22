@@ -571,13 +571,14 @@ Static page listing endpoints, metric definitions, the Verum score formula and t
 
 Owner decisions, 27 Nov: the wine/black palette (§7.3), `GET /v1/seals/latest`, one pre-indexed page per creator, and the first Seal for 26 Nov right after the mainnet deploy.
 - **Attester** (`worker/src/attester.ts`): runs at the end of every 10-min rollup pass when `ATTESTER_PK` is set and equals the registry's `attester()` (checked at startup; on a mismatch it logs and stays off).
-  - **Which day:** from 00:05 UTC it seals yesterday; before that, the day before. One Seal per project per day.
-  - **Who:** claimed projects on the registry network with an on-chain id. It skips a day already in `snapshots` or ≤ the contract's `lastPeriodEnd`.
+  - **Which day:** from 00:05 UTC it seals yesterday; before that, the day before. One Seal per project per day. Days missed during an outage are sealed first, oldest first, at most 7 (22 Dec review).
+  - **Who:** claimed projects on the registry network with an on-chain id whose contracts are all owner-verified (22 Dec review; before: every claimed project). It skips a day already in `snapshots` or ≤ the contract's `lastPeriodEnd`.
   - **Final numbers only:** every contract must be synced past the day's last block (explorer `getblocknobytime`, closest before); then the project is rolled up again before hashing.
   - **Payload v1** (`sealPayload` in `packages/shared/snapshot.ts`): `{v, project, project_id, period_end, daily_metrics, cohort}`. `daily_metrics` is that day's `daily_metrics` row; `cohort` is that day's cohort row or null. `metricsHash = keccak256(canonicalJson(payload))`. The organic/raw/tx counts sent on-chain are the same row's values, so the Seals table rule from Day 8 holds.
   - **Order:** snapshot row inserted, `snapshot()` simulated then sent, receipt awaited, `tx_hash` stored. A failed tx leaves the row without a hash, and the next pass retries it.
   - **Milestones:** `markMilestone` when the `project_stats` value reaches the target inside the 90-day window. D7 retention waits while the score is provisional.
   - **Gas:** it refuses to run on a 0 balance and warns below `ATTESTER_MIN_BALANCE_QIE`.
+  - **Limits (22 Dec review):** `ATTESTER_MAX_TXS_PER_DAY` (300) for all txs, a quarter of it for marks, 3 marks per project per day; counted in `attester_txs`, so a restart doesn't reset them. A reverted mark pauses that project's marks for a day; a reverted Seal pauses that project's Seals for 6 h. Reverted Seals on 3 projects stop the attester until a restart.
 - **`GET /v1/seals/latest?limit=1–50`** (default 12): Seals with a tx hash across all projects, newest first, with that day's Verum/Recorded wallets and txs. The landing's Sealed section lists them (refetch 60 s). The scene pulses a wine ring once per new Seal, plus once on load if the newest Seal covers yesterday or today.
 - **Pre-index** (`pnpm --filter @verum/worker preindex [--dry-run]`; `worker/src/preindex.ts`):
   - Reads every verified contract (206 on 27 Nov). Skips tracked, system (§4.5) and oracle contracts.
@@ -606,7 +607,7 @@ GET /v1/projects?track=&sort=organic_wau&limit=50&cursor=
 GET /v1/projects/:slug
 GET /v1/projects/:slug/metrics?range=30d          -> daily_metrics rows
 GET /v1/projects/:slug/cohorts
-GET /v1/projects/:slug/flags?flag=bot
+GET /v1/projects/:slug/flags?flag=bot&limit=1000&cursor=
 GET /v1/projects/:slug/milestones
 GET /v1/projects/:slug/snapshots
 GET /v1/projects/:slug/snapshots/:date            -> canonical payload (hashable)
@@ -669,6 +670,17 @@ Commit at least daily with real messages. The rules ban recycled code and "AI-ge
 
 ---
 
+## 10b. As built: security review (22 Dec 2026)
+Registering is open to anyone, so everything an event, a page name or a milestone says is untrusted input.
+- **Listener:** an event that can't be stored goes to `registry_failed_events` and the pass goes on. A database outage is different: the cursor stays and the range is read again. No finished pass for 10 min logs `REGISTRY LISTENER STALLED`.
+- **Claims:** `claimRank` (`packages/shared/onboarding.ts`) orders competing claims, so a contract doesn't move back and forth between its deployer and its current owner. Amends the 16 Dec rule. `owner()` is read again every hour for contracts on claimed pages.
+- **URLs:** amends "the on-chain name gets the URL" (16 Dec): a pre-indexed page keeps its slug unless the registrant deployed or owns one of its contracts. `projects.onchain_slug` holds the registered name.
+- **Moderation:** `projects.hidden_at`, set with `cli/moderate.ts`.
+- **Indexing:** contracts quiet for a day sync every 10 min, for a week every 30 min. A project over `MAX_ROWS_PER_PROJECT` rows isn't indexed or rolled up.
+- **API:** one cache entry per meaningful request, a limit per IP on cache misses, paged `/flags`, security headers.
+- **Web:** `vercel.json` enforces the framing, plugin, base-URL and form rules. The strict policy (scripts and connections from known hosts only) is **report-only** until QIE Wallet has been tried with it; to enforce it, rename the `Content-Security-Policy-Report-Only` header. New API, RPC or explorer hosts must be added to its `connect-src`.
+- **Not changed:** `VerumRegistry` itself. It has one admin key, a one-step admin transfer and no way to revoke a name; changing that needs a new deployment.
+
 ## 11. Submission checklist
 - [x] Public GitHub repo (monorepo), clear README with architecture diagram and metric definitions
 - [x] Live URL (Vercel) + API URL: https://verum-navy.vercel.app · https://verum.up.railway.app (28 Nov)
@@ -686,8 +698,8 @@ Commit at least daily with real messages. The rules ban recycled code and "AI-ge
 - Never trust the client for metrics; the API reads only from Postgres.
 - Secrets (`ATTESTER_PK`, `DATABASE_URL`) only in env. Never commit `.env`. Ship `.env.example`.
 - Postgres (decided 20 Nov):
-  - **TLS is always required.** postgres.js v4 defaults to `ssl: false`, i.e. unencrypted. Supabase's pooler certificate chains to Supabase's own CA, so full verification needs `DATABASE_CA_CERT`.
-  - **RLS is enabled on every table, with no policies.** Supabase's REST API exposes `public` tables to the public anon key. The worker and api connect as the owner, which bypasses RLS. New tables must enable RLS in the same migration.
+  - **TLS is always required.** postgres.js v4 defaults to `ssl: false`, i.e. unencrypted. Supabase's pooler certificate chains to Supabase's own CA, so full verification needs `DATABASE_CA_CERT` (a path or the PEM text).
+  - **RLS is enabled on every table, with no policies.** Supabase's REST API exposes `public` tables to the public anon key. The worker connects as the owner, which bypasses RLS; the api does too, or as the limited role from `scripts/api-role.sql` (add new tables the api reads to its list). New tables must enable RLS in the same migration.
   - Use the Supabase **Session pooler** URL (5432, IPv4).
 - Addresses: store lowercase, display checksummed (viem `getAddress`), truncated `0x1234…abcd` with copy on click.
   - Validate with strict `isAddress`: viem's `getAddress` silently re-checksums a bad mixed-case address instead of rejecting it.

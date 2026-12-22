@@ -70,7 +70,8 @@ cp .env.example .env          # fill in DATABASE_URL, ATTESTER_PK, …
 git submodule update --init   # contracts/lib/forge-std
 
 pnpm typecheck                # strict TS across all packages
-pnpm test                     # shared unit tests + forge tests
+pnpm test                     # TypeScript tests + forge tests
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres pnpm test   # + the database tests (scratch databases, dropped after)
 pnpm dev:web | dev:api | dev:worker
 ```
 
@@ -162,8 +163,15 @@ against real mainnet data, with expected values from independent SQL (`worker/te
 
 - **Who can claim a contract** (including a pre-indexed page): only a project whose owner wallet deployed it,
   is its current on-chain `owner()` (the deployer handed it over), or holds an ownership proof signed by the
-  deployer. Anything else stays where it is and shows as a pending claim. Registering the slug of a pre-indexed
-  page doesn't take the page: it keeps its contracts under a new slug unless the claim rule moves them.
+  deployer. Anything else stays where it is and shows as a pending claim. If two claimed projects qualify, the
+  stronger claim holds the contract: a proof from the deployer in control, then whoever controls it now (`owner()`,
+  or the deployer if there is none), then a deployer that handed it over.
+- **Who gets a URL:** the project registered on-chain under that name, unless the name is a pre-indexed page's and
+  the registrant deployed or owns none of its contracts. Then the page keeps its URL and the project gets
+  `<name>-<on-chain id>` until it qualifies.
+- **"Deployer verified"** means the project's wallet deployed or owns every contract listed, or their deployer
+  signed for it. Verum doesn't check names, links or teams. A claimed page that isn't verified shows no links or
+  logo and gets no Seals.
 - **Milestone clock:** 90 days from the day the project registers or claims its page on-chain, never before the
   winners' date (10 Dec 2026). Each milestone can be marked until clock start + its window.
 
@@ -184,7 +192,7 @@ Base URL `https://verum.up.railway.app`. JSON, CORS open, read-only, every respo
 | `GET /v1/projects/:slug` | Project, contracts (verification, ownership, sync), headline stats |
 | `GET /v1/projects/:slug/metrics?range=7d\|30d\|90d\|all` | Daily rows: Recorded/Verum DAU, txs, success, volumes, day price |
 | `GET /v1/projects/:slug/cohorts` | Organic retention cohorts (D1/D7/D30) |
-| `GET /v1/projects/:slug/flags?flag=team\|bot\|burst\|fresh_single` | Flagged wallets with reasons |
+| `GET /v1/projects/:slug/flags?flag=team\|bot\|burst\|fresh_single&limit=1000&cursor=` | Flagged wallets with reasons, up to 1,000 per page (`meta.next_cursor`) |
 | `GET /v1/projects/:slug/milestones` | Milestones, progress, 90-day clock |
 | `GET /v1/projects/:slug/snapshots[/:date]` | Seals; one Seal includes the exact canonical string that was hashed |
 | `GET /v1/projects/:slug/sync` | Backfill status and progress |
@@ -195,7 +203,19 @@ Base URL `https://verum.up.railway.app`. JSON, CORS open, read-only, every respo
 | `GET /v1/seals/latest?limit=12` | Newest on-chain Seals across all projects |
 | `GET /v1/chain/activity` | Last 90 days of chain txs: total, known system (oracle bot), real; plus bot-flagged wallets |
 
-GETs are cached 60 s (`/sync` 5 s). Run locally: `pnpm dev:api` (port 8787).
+GETs are cached 60 s (`/sync` 5 s). Requests that miss the cache are limited to 240 a minute per IP (429 after
+that). Run locally: `pnpm dev:api` (port 8787).
+
+## Operating safely
+
+- **Hide a page** (impersonation, abuse). The registry can't revoke a name, so this only affects Verum:
+  `pnpm --filter @verum/worker moderate hide <slug> --reason "…"` (`show <slug>` restores it, `list` shows all).
+- **Two services instead of one:** `VERUM_SERVICE=api` without `ATTESTER_PK`, and `VERUM_SERVICE=worker` with it
+  (`railway.worker.json`). The key then never shares a machine with the public API.
+- **A limited database login for the API:** [`scripts/api-role.sql`](scripts/api-role.sql), then `API_DATABASE_URL`.
+- **Database certificate:** set `DATABASE_CA_CERT`, or the worker and the API warn at startup.
+- **Worker log lines worth an alert:** `REGISTRY LISTENER STALLED`, `registry event skipped`, `attester stopped`,
+  `attester daily budget used up`, `attester balance low`.
 
 ## Web app
 
