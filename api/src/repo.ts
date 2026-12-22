@@ -2,6 +2,8 @@
  * Data access for the public API. Reads only from Postgres (§12): the worker computes every number;
  * nothing here recomputes metrics. Routes depend on the `Repo` interface so they can be tested
  * without a database.
+ *
+ * Pages hidden by the operator (`projects.hidden_at`) don't exist for any route here.
  */
 import {
   MILESTONE_CLOCK_DAYS,
@@ -55,7 +57,7 @@ export interface Repo {
   contractProject(address: string): Promise<ContractLookupDto['project']>;
   metrics(projectId: number, range: Range, today: string): Promise<DailyMetricDto[]>;
   cohorts(projectId: number): Promise<CohortDto[]>;
-  flags(projectId: number, flag?: WalletFlag): Promise<FlagDto[]>;
+  flags(projectId: number, p: { flag?: WalletFlag; limit: number; offset: number }): Promise<{ items: FlagDto[]; hasMore: boolean }>;
   milestones(projectId: number, today: string): Promise<MilestonesDto>;
   snapshots(projectId: number): Promise<SnapshotListItem[]>;
   snapshot(projectId: number, date: string): Promise<SnapshotDto | null>;
@@ -182,7 +184,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
                                 where op.project_id = p.id and op.contract = c.address and op.owner = p.owner_address))) as owner_verified,
           s.organic_wau, s.raw_wau, s.growth_7d, s.d7_retention_30d, s.verum_score, s.score_provisional
         from projects p left join project_stats s on s.project_id = p.id
-        where ${p.track === undefined ? sql`true` : sql`p.track = ${p.track}`}
+        where p.hidden_at is null and ${p.track === undefined ? sql`true` : sql`p.track = ${p.track}`}
         order by ${ORDER[p.sort]} desc nulls last, p.id
         limit ${p.limit + 1} offset ${p.offset}`;
       const items = rows.slice(0, p.limit).map((r, i) => ({
@@ -208,7 +210,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
       const [p] = await sql`
         select id, slug, name, track, owner_address, onchain_project_id::text, claimed, website, repo, logo_url, created_at,
           registry_network
-        from projects where slug = ${slug}`;
+        from projects where slug = ${slug} and hidden_at is null`;
       if (!p) return null;
       const contracts = await sql`
         select c.address, c.label, c.creator_address, c.onchain_owner, c.verified, c.first_block::text, c.last_synced_block::text,
@@ -222,7 +224,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
           h.claimed as held_claimed, (c.address is not null) as tracked
         from project_claims pc
         left join contracts c on c.address = pc.contract
-        left join projects h on h.id = c.project_id
+        left join projects h on h.id = c.project_id and h.hidden_at is null
         where pc.project_id = ${p.id} and c.project_id is distinct from ${p.id}
         order by pc.contract`;
       const team = await sql`select address from team_wallets where project_id = ${p.id} order by address`;
@@ -272,13 +274,14 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
     },
 
     async projectId(slug) {
-      const [p] = await sql`select id from projects where slug = ${slug}`;
+      const [p] = await sql`select id from projects where slug = ${slug} and hidden_at is null`;
       return p ? Number(p.id) : null;
     },
 
     async contractProject(address) {
       const [r] = await sql`
-        select p.slug, p.name from contracts c join projects p on p.id = c.project_id where c.address = ${address}`;
+        select p.slug, p.name from contracts c join projects p on p.id = c.project_id
+        where c.address = ${address} and p.hidden_at is null`;
       return r ? { slug: r.slug, name: r.name } : null;
     },
 
@@ -298,12 +301,12 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
       return rows.map((r) => ({ cohort_day: r.cohort_day, size: r.size, d1: num(r.d1), d7: num(r.d7), d30: num(r.d30) }));
     },
 
-    async flags(projectId, flag) {
+    async flags(projectId, { flag, limit, offset }) {
       const rows = await sql`
         select address, flag, reason from wallet_flags
         where project_id = ${projectId} ${flag ? sql`and flag = ${flag}` : sql``}
-        order by flag, address`;
-      return rows as unknown as FlagDto[];
+        order by flag, address limit ${limit + 1} offset ${offset}`;
+      return { items: rows.slice(0, limit) as unknown as FlagDto[], hasMore: rows.length > limit };
     },
 
     async milestones(projectId, today) {
@@ -392,7 +395,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
           coalesce((s.payload->'daily_metrics'->>'tx_count')::int, 0) as tx_count
         from snapshots s
         join projects p on p.id = s.project_id
-        where s.tx_hash is not null
+        where s.tx_hash is not null and p.hidden_at is null
         order by s.period_end desc, p.name
         limit ${limit}`;
       return rows as unknown as SealFeedItem[];
@@ -416,7 +419,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
     async pulse() {
       const [p] = await sql`
         select ts, day::text, txs_today, system_txs_today, real_share, qie_usd::text, price_source, oracle_health,
-          (select count(*)::int from projects) as projects_tracked,
+          (select count(*)::int from projects where hidden_at is null) as projects_tracked,
           (select count(*)::int from contracts where project_id is not null) as contracts_tracked
         from chain_pulse order by ts desc limit 1`;
       if (!p) return null;
@@ -437,7 +440,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
     async proofTarget(slug, contract) {
       const [p] = await sql`
         select id, onchain_project_id::text, owner_address, (claimed and registry_network = ${registryNetwork}) as claimed
-        from projects where slug = ${slug}`;
+        from projects where slug = ${slug} and hidden_at is null`;
       if (!p) return null;
       const [c] = await sql`select project_id, creator_address from contracts where address = ${contract}`;
       const [claim] = await sql`select 1 from project_claims where project_id = ${p.id} and contract = ${contract}`;
@@ -461,7 +464,7 @@ export const createPgRepo = (sql: Sql, registryNetwork: QieNetwork = 'mainnet'):
     },
 
     async badgeStats(slug) {
-      const [p] = await sql`select id from projects where slug = ${slug}`;
+      const [p] = await sql`select id from projects where slug = ${slug} and hidden_at is null`;
       if (!p) return undefined;
       const [s] = await sql.unsafe(`select ${STATS_COLUMNS} from project_stats s where s.project_id = $1`, [p.id]);
       return s ? statsDto(s) : null;

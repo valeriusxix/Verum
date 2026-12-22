@@ -4,6 +4,8 @@ import type { ProjectStatsDto } from '@verum/shared';
 import { privateKeyToAccount } from 'viem/accounts';
 import { cacheKey, clientIp, createApp, encodeCursor } from '../src/app';
 import { TtlCache } from '../src/cache';
+import { dbTls, unverifiedDb } from '../src/db';
+import { RateLimiter, rateKey } from '../src/ratelimit';
 import { combineSync, ownershipOf, type ProofRow, type Repo } from '../src/repo';
 
 const NOW = Date.parse('2026-11-20T12:00:00Z');
@@ -60,7 +62,11 @@ const fakeRepo: Repo = {
     ];
   },
   async cohorts() { return []; },
-  async flags(_id, flag) { calls.push(`flags:${flag ?? '-'}`); return [{ address: '0xabc', flag: 'bot', reason: '250 txs within 24 h' }]; },
+  async flags(_id, p) {
+    calls.push(`flags:${p.flag ?? '-'}:${p.limit}:${p.offset}`);
+    const all = ['0xabc', '0xabd', '0xabe'].map((address) => ({ address, flag: 'bot' as const, reason: '250 txs within 24 h' }));
+    return { items: all.slice(p.offset, p.offset + p.limit), hasMore: p.offset + p.limit < all.length };
+  },
   async milestones() { return { clock: { starts: '2026-12-10', ends: '2027-03-10', days_left: 90 }, items: [] }; },
   async snapshots() { return []; },
   async snapshot(_id, date) {
@@ -141,7 +147,7 @@ test('bad slug -> 400; unknown project -> 404 with a JSON error', async () => {
 test('flags filter validated against the four §5.3 flags', async () => {
   const a = app();
   assert.equal((await get(a, '/v1/projects/qiedex/flags?flag=bot')).res.status, 200);
-  assert.ok(calls.includes('flags:bot'));
+  assert.ok(calls.includes('flags:bot:1000:0'));
   assert.equal((await get(a, '/v1/projects/qiedex/flags?flag=whale')).res.status, 400);
 });
 
@@ -339,4 +345,96 @@ test('ownership: the contract\'s on-chain owner() counts like the deployer (owne
   assert.equal(ownershipOf('0xdeployer', '0xa', true, false, '0xa'), 'owner_verified');
   assert.equal(ownershipOf('0xdeployer', '0xa', true, false, '0xb'), 'unverified_claim');
   assert.equal(ownershipOf('0xdeployer', '0xa', true, false, null), 'unverified_claim');
+});
+
+// ---- 22 Dec 2026 review
+
+test('cache: params a route does not read, repeats, encodings and HEAD all share one entry', async () => {
+  const app = createApp(fakeRepo, { now: () => NOW });
+  calls.length = 0;
+  for (const u of ['/v1/projects/qiedex/metrics', '/v1/projects/qiedex/metrics?limit=1', '/v1/projects/qiedex/metrics?limit=2', '/v1/projects/%71iedex/metrics?x=1']) {
+    assert.equal((await app.request(u)).status, 200);
+  }
+  const head = await app.request('/v1/projects/qiedex/metrics', { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  assert.equal(head.headers.get('cache-control'), 'public, max-age=60');
+  assert.equal(calls.filter((c) => c.startsWith('metrics')).length, 1);
+  assert.equal(cacheKey('http://x/v1/projects?limit=5&limit=6&range=7d'), '/v1/projects?limit=5');
+  assert.notEqual(cacheKey('http://x/v1/projects/a%2Fb'), cacheKey('http://x/v1/projects/a/b'));
+});
+
+test('cache: bounded by size as well as entries', () => {
+  const cache = new TtlCache(10, () => 0, 100);
+  const put = (k: string, n: number) => cache.set(k, { status: 200, body: 'x'.repeat(n), contentType: 'text/plain' }, 60);
+  put('a', 60);
+  put('b', 60);
+  assert.equal(cache.get('a'), undefined, 'the oldest makes room');
+  assert.ok(cache.get('b'));
+  put('huge', 101);
+  assert.equal(cache.get('huge'), undefined);
+  assert.ok(cache.get('b'), 'an oversized body evicts nothing');
+  put('b', 10);
+  put('c', 90);
+  assert.ok(cache.get('b') && cache.get('c'), 'replacing an entry frees its old size');
+});
+
+test('reads: limited per IP on cache misses only; the health check is exempt', async () => {
+  const app = createApp(fakeRepo, { now: () => NOW, readRateLimit: 3 });
+  const get = (path: string, ip = '203.0.113.7') => app.request(path, { headers: { 'x-forwarded-for': ip } });
+  for (let i = 0; i < 10; i++) assert.equal((await get('/v1/projects/qiedex')).status, 200);
+  assert.equal((await get('/v1/projects/nope-a')).status, 404);
+  assert.equal((await get('/v1/projects/nope-b')).status, 404);
+  const limited = await get('/v1/projects/nope-c');
+  assert.equal(limited.status, 429);
+  assert.equal(((await limited.json()) as { error: { code: string } }).error.code, 'rate_limited');
+  assert.equal((await get('/v1/projects/qiedex')).status, 200, 'cached answers still work');
+  assert.equal((await get('/v1/projects/nope-c', '203.0.113.8')).status, 404);
+  assert.equal((await get('/health')).status, 200);
+});
+
+test('rate-limit key: IPv4 as is, IPv6 by /64', () => {
+  assert.equal(rateKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(rateKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(rateKey('2001:db8:0:1::5'), rateKey('2001:0db8:0000:0001:ffff:ffff:ffff:ffff'));
+  assert.notEqual(rateKey('2001:db8:0:1::5'), rateKey('2001:db8:0:2::5'));
+  assert.equal(rateKey('::1'), '0:0:0:0::/64');
+  let t = 0;
+  const l = new RateLimiter(1, 1000, () => t);
+  assert.deepEqual([l.take('a'), l.take('a'), l.take('b')], [true, false, true]);
+  t = 1000;
+  assert.equal(l.take('a'), true);
+});
+
+test('flags: paged with an opaque cursor in meta; data stays an array', async () => {
+  const app = createApp(fakeRepo, { now: () => NOW });
+  type Page = { data: { address: string }[]; meta: { next_cursor: string | null } };
+  const one = (await (await app.request('/v1/projects/qiedex/flags?limit=2')).json()) as Page;
+  assert.deepEqual(one.data.map((f) => f.address), ['0xabc', '0xabd']);
+  assert.ok(one.meta.next_cursor);
+  const two = (await (await app.request(`/v1/projects/qiedex/flags?limit=2&cursor=${one.meta.next_cursor}`)).json()) as Page;
+  assert.deepEqual(two.data.map((f) => f.address), ['0xabe']);
+  assert.equal(two.meta.next_cursor, null);
+  assert.equal((await app.request('/v1/projects/qiedex/flags?limit=1001')).status, 400);
+});
+
+test('security headers: on data, badges and errors', async () => {
+  const app = createApp(fakeRepo, { now: () => NOW });
+  for (const u of ['/v1/projects/qiedex', '/badge/qiedex.svg', '/v1/projects/nope', '/nowhere']) {
+    const h = (await app.request(u)).headers;
+    assert.equal(h.get('x-content-type-options'), 'nosniff', u);
+    assert.match(h.get('content-security-policy') ?? '', /default-src 'none'.*frame-ancestors 'none'/, u);
+    assert.ok(h.get('strict-transport-security'), u);
+  }
+});
+
+test('database TLS: the CA may be PEM text (also with literal \\n) and is then enforced', () => {
+  const pem = '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----';
+  assert.deepEqual(dbTls(pem), { ca: pem, rejectUnauthorized: true });
+  assert.deepEqual(dbTls(pem.replaceAll('\n', '\\n')), { ca: pem, rejectUnauthorized: true });
+  assert.equal(dbTls(undefined), 'require');
+  assert.throws(() => dbTls('/no/such/file.crt'), 'a wrong path must not fall back to an unverified connection');
+  assert.equal(unverifiedDb('postgres://u:p@db.example.com:5432/x'), true);
+  assert.equal(unverifiedDb('postgres://u:p@db.example.com:5432/x', pem), false);
+  assert.equal(unverifiedDb('postgres://u:p@localhost:5432/x'), false);
 });

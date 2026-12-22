@@ -1,11 +1,12 @@
 import { serve } from '@hono/node-server';
 import { resolveRegistry } from '@verum/shared';
 import { createApp } from './app';
-import { createDb } from './db';
+import { createDb, unverifiedDb } from './db';
 import { loadEnv } from './env';
 import { createPgRepo } from './repo';
 
 const env = loadEnv();
+if (unverifiedDb(env.DATABASE_URL, env.DATABASE_CA_CERT)) console.warn('[api] database certificate is not verified: set DATABASE_CA_CERT (see .env.example)');
 const sql = createDb(env.DATABASE_URL, env.DATABASE_CA_CERT);
 const registryNetwork = env.REGISTRY_NETWORK ?? env.VERUM_NETWORK;
 const app = createApp(createPgRepo(sql, registryNetwork), {

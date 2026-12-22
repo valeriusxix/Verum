@@ -5,6 +5,9 @@
  *
  * One write route (Day 7, owner decision 21 Nov): POST /v1/ownership-proofs stores a contract
  * creator's EIP-191 signature (§6) after checking it. Never cached, rate-limited per IP.
+ *
+ * Reads are limited per IP too, but only those that miss the cache: a cached answer costs nothing,
+ * and README badges reach us from a few shared image proxies (22 Dec 2026 review).
  */
 import {
   API_CACHE_SECONDS,
@@ -35,7 +38,7 @@ import { verifyMessage, type Hex } from 'viem';
 import { z } from 'zod';
 import { badgeContent, renderBadge } from './badge';
 import { TtlCache } from './cache';
-import { RateLimiter } from './ratelimit';
+import { RateLimiter, rateKey } from './ratelimit';
 import { ownershipOf, type Repo } from './repo';
 
 const SYNC_CACHE_SECONDS = 5;
@@ -80,6 +83,8 @@ export interface AppOptions {
   registry?: { network: QieNetwork; address: string } | null;
   /** Ownership-proof submissions allowed per IP per minute. */
   proofRateLimit?: number;
+  /** Reads that miss the cache allowed per IP per minute. */
+  readRateLimit?: number;
   /**
    * Reverse proxies in front of the API that append to X-Forwarded-For (Railway's edge: 1). The
    * client IP is read that many entries from the RIGHT: entries further left are whatever the client
@@ -88,15 +93,36 @@ export interface AppOptions {
   trustedProxyHops?: number;
 }
 
-/** Query parameters any route reads. Others are dropped from the cache key, so `?x=1` can't bypass it. */
-const CACHE_PARAMS = new Set(['track', 'sort', 'limit', 'cursor', 'range', 'flag', 'contract', 'metric']);
+/** The query parameters each route reads. Any other is dropped from the cache key, so it can't bypass the cache. */
+const ROUTE_PARAMS: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/^\/v1\/projects$/, ['cursor', 'limit', 'sort', 'track']],
+  [/^\/v1\/projects\/[^/]+\/metrics$/, ['range']],
+  [/^\/v1\/projects\/[^/]+\/flags$/, ['cursor', 'flag', 'limit']],
+  [/^\/v1\/projects\/[^/]+\/ownership-message$/, ['contract']],
+  [/^\/v1\/seals\/latest$/, ['limit']],
+  [/^\/badge\/[^/]+$/, ['metric']],
+];
 
-/** Path + known query parameters, sorted: equal requests share one cache entry. */
+/** `%71iedex` and `qiedex` are the same page: one spelling per path segment. */
+const normalizeSegment = (seg: string): string => {
+  try {
+    return encodeURIComponent(decodeURIComponent(seg));
+  } catch {
+    return seg;
+  }
+};
+
+/** Path + the parameters its route reads (the first of each, as the routes do), sorted: equal requests share one cache entry. */
 export const cacheKey = (url: string): string => {
   const u = new URL(url);
-  const params = [...u.searchParams.entries()].filter(([k]) => CACHE_PARAMS.has(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const path = u.pathname.split('/').map(normalizeSegment).join('/');
+  const names = ROUTE_PARAMS.find(([re]) => re.test(path))?.[1] ?? [];
+  const params = names.flatMap((k) => {
+    const v = u.searchParams.get(k);
+    return v === null ? [] : [[k, v]];
+  });
   const qs = new URLSearchParams(params).toString();
-  return qs ? `${u.pathname}?${qs}` : u.pathname;
+  return qs ? `${path}?${qs}` : path;
 };
 
 /** The client IP as seen by the nearest trusted proxy; see AppOptions.trustedProxyHops. */
@@ -113,10 +139,20 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   const cache = opts.cache ?? new TtlCache();
   const log = opts.log ?? ((m: string) => console.error(m));
   const today = () => new Date(now()).toISOString().slice(0, 10);
-  const ok = <T,>(c: Context, data: T, priceSource: PriceSource | null = null) =>
-    c.json({ data, meta: { generated_at: new Date(now()).toISOString(), price_source: priceSource } });
+  const ok = <T,>(c: Context, data: T, priceSource: PriceSource | null = null, extra: { next_cursor?: string | null } = {}) =>
+    c.json({ data, meta: { generated_at: new Date(now()).toISOString(), price_source: priceSource, ...extra } });
   const registry = opts.registry ?? null;
   const proofLimiter = new RateLimiter(opts.proofRateLimit ?? 10, 60_000, now);
+  const readLimiter = new RateLimiter(opts.readRateLimit ?? 240, 60_000, now);
+  const limitKey = (c: Context) => {
+    let socketIp = 'local';
+    try {
+      socketIp = getConnInfo(c).remote.address ?? 'local';
+    } catch {
+      /* not served by @hono/node-server (tests) */
+    }
+    return rateKey(clientIp(c.req.header('x-forwarded-for'), opts.trustedProxyHops ?? 1, socketIp));
+  };
   const projectIdOr404 = async (slug: string) => {
     const id = await repo.projectId(slug);
     if (id === null) throw new HttpError(404, 'not_found', `project "${slug}" not found`);
@@ -126,16 +162,28 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   const app = new Hono();
   app.use('*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'OPTIONS'], allowHeaders: ['content-type'] }));
 
+  // The API serves data, never a page: nothing here may run, load anything or be framed.
+  app.use('*', async (c, next) => {
+    await next();
+    const h = c.res.headers;
+    h.set('x-content-type-options', 'nosniff');
+    h.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox");
+    h.set('referrer-policy', 'no-referrer');
+    h.set('strict-transport-security', 'max-age=31536000');
+  });
+
   // Writes are never cached.
   app.use('*', async (c, next) => {
     await next();
-    if (c.req.method !== 'GET' && c.req.method !== 'OPTIONS') c.res.headers.set('cache-control', 'no-store');
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) c.res.headers.set('cache-control', 'no-store');
   });
 
-  // Cache successful GETs by full URL; every response says how long it may be cached.
+  // Cache successful GETs by `cacheKey`; every response says how long it may be cached. HEAD runs the
+  // same handlers (Hono drops the body afterwards), so it goes through the cache as well.
   app.use('*', async (c, next) => {
-    if (c.req.method !== 'GET') return next();
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return next();
     const path = c.req.path;
+    if (path === '/health') return next(); // the host's health check: no limit, no cache
     const ttl = path.startsWith('/badge/') ? BADGE_CACHE_SECONDS : path.endsWith('/sync') ? SYNC_CACHE_SECONDS : API_CACHE_SECONDS;
     const key = cacheKey(c.req.url);
     const hit = cache.get(key);
@@ -150,6 +198,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
         },
       });
     }
+    if (!readLimiter.take(limitKey(c))) throw new HttpError(429, 'rate_limited', 'too many requests; try again in a minute');
     await next();
     if (c.res.status === 200) {
       const body = await c.res.clone().text();
@@ -171,7 +220,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
         'GET /v1/projects/:slug',
         'GET /v1/projects/:slug/metrics?range=7d|30d|90d|all',
         'GET /v1/projects/:slug/cohorts',
-        'GET /v1/projects/:slug/flags?flag=team|bot|burst|fresh_single',
+        'GET /v1/projects/:slug/flags?flag=team|bot|burst|fresh_single&limit=1000&cursor=',
         'GET /v1/projects/:slug/milestones',
         'GET /v1/projects/:slug/snapshots',
         'GET /v1/projects/:slug/snapshots/:date',
@@ -217,8 +266,10 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
 
   app.get('/v1/projects/:slug/flags', async (c) => {
     const slug = parse(slugSchema, c.req.param('slug'));
-    const { flag } = parse(flagsQuerySchema, c.req.query());
-    return ok(c, await repo.flags(await projectIdOr404(slug), flag));
+    const { flag, limit, cursor } = parse(flagsQuerySchema, c.req.query());
+    const offset = decodeCursor(cursor);
+    const { items, hasMore } = await repo.flags(await projectIdOr404(slug), { flag, limit, offset });
+    return ok(c, items, null, { next_cursor: hasMore ? encodeCursor(offset + limit) : null });
   });
 
   app.get('/v1/projects/:slug/milestones', async (c) => {
@@ -288,14 +339,7 @@ export const createApp = (repo: Repo, opts: AppOptions = {}) => {
   });
 
   app.post('/v1/ownership-proofs', bodyLimit({ maxSize: 4096, onError: () => { throw new HttpError(400, 'bad_request', 'body too large'); } }), async (c) => {
-    let socketIp = 'local';
-    try {
-      socketIp = getConnInfo(c).remote.address ?? 'local';
-    } catch {
-      /* not served by @hono/node-server (tests) */
-    }
-    const ip = clientIp(c.req.header('x-forwarded-for'), opts.trustedProxyHops ?? 1, socketIp);
-    if (!proofLimiter.take(ip)) throw new HttpError(429, 'rate_limited', 'too many ownership proofs; try again in a minute');
+    if (!proofLimiter.take(limitKey(c))) throw new HttpError(429, 'rate_limited', 'too many ownership proofs; try again in a minute');
     let body: unknown;
     try {
       body = await c.req.json();
