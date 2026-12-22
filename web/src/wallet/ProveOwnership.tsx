@@ -2,19 +2,46 @@
  * Ownership proof (§6): the contract's CREATOR wallet signs an EIP-191 message that binds the
  * contract, the project, its current owner and the registry; the API verifies and stores it
  * (POST /v1/ownership-proofs, owner decision 21 Nov). Lazy (wagmi). No chain switch is needed.
+ *
+ * The text to sign is built here, with the project's owner read from the registry, and must equal the
+ * API's. So a wrong or tampered API answer can't put other words in front of the wallet
+ * (22 Dec 2026 review).
  */
 import { useQueryClient } from '@tanstack/react-query';
+import { ownershipProofMessage, verumRegistryAbi } from '@verum/shared';
 import { useState } from 'react';
 import { getAddress } from 'viem';
 import { useAccount } from 'wagmi';
-import { connect, signMessage } from 'wagmi/actions';
+import { connect, readContract, signMessage } from 'wagmi/actions';
 import { api } from '../lib/api';
+import { REGISTRY } from '../lib/env';
 import { shortAddress } from '../lib/format';
 import { wagmiConfig, walletErrorMessage } from './config';
 import { WalletProvider, useOrderedConnectors } from './Wallet';
 import s from './Wallet.module.css';
 
-const Prove = ({ slug, contract, creator }: { slug: string; contract: string; creator: string }) => {
+interface ProveProps {
+  slug: string;
+  onchainId: number | null;
+  contract: string;
+  creator: string;
+}
+
+/** The proof text for this project, from the registry's own record of who owns it. */
+const localProofMessage = async ({ slug, onchainId, contract }: ProveProps): Promise<string> => {
+  if (!REGISTRY || onchainId === null) throw new Error('This project isn’t on the registry.');
+  const [owner] = await readContract(wagmiConfig, {
+    chainId: REGISTRY.chainId as (typeof wagmiConfig.chains)[number]['id'],
+    address: REGISTRY.address,
+    abi: verumRegistryAbi,
+    functionName: 'projects',
+    args: [BigInt(onchainId)],
+  });
+  return ownershipProofMessage({ chainId: REGISTRY.chainId, registry: REGISTRY.address, projectId: onchainId, slug, contract, owner });
+};
+
+const Prove = (props: ProveProps) => {
+  const { slug, contract, creator } = props;
   const account = useAccount();
   const connectors = useOrderedConnectors();
   const qc = useQueryClient();
@@ -42,8 +69,15 @@ const Prove = ({ slug, contract, creator }: { slug: string; contract: string; cr
         });
         return;
       }
-      const { data } = await api.ownershipMessage(slug, contract);
-      const signature = await signMessage(wagmiConfig, { account: getAddress(creator), message: data.message });
+      const [message, { data }] = await Promise.all([localProofMessage(props), api.ownershipMessage(slug, contract)]);
+      if (data.message !== message) {
+        setMsg({
+          tone: 'noise',
+          text: 'Verum’s API and the registry disagree about this project, so nothing was signed. If its owner just changed, try again in a minute.',
+        });
+        return;
+      }
+      const signature = await signMessage(wagmiConfig, { account: getAddress(creator), message });
       await api.submitOwnershipProof({ slug, contract: contract as `0x${string}`, signature });
       setMsg({ tone: 'verum', text: 'Proof stored. The dashboard shows it within a minute.' });
       void qc.invalidateQueries({ queryKey: ['project', slug] });
@@ -74,7 +108,7 @@ const Prove = ({ slug, contract, creator }: { slug: string; contract: string; cr
   );
 };
 
-export default function ProveOwnership(props: { slug: string; contract: string; creator: string }) {
+export default function ProveOwnership(props: ProveProps) {
   return (
     <WalletProvider>
       <Prove {...props} />

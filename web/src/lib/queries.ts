@@ -1,6 +1,6 @@
 /** TanStack Query hooks: stale-while-revalidate, 60 s (§7.2), matching the API's cache. */
 import { QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { WalletFlag } from '@verum/shared';
+import { WALLET_FLAGS, type WalletFlag } from '@verum/shared';
 import { ApiRequestError, api, type MetricRange } from './api';
 
 export const queryClient = new QueryClient({
@@ -37,8 +37,19 @@ export const useMetrics = (slug: string, range: MetricRange, enabled = true) =>
 export const useCohorts = (slug: string) =>
   useQuery({ queryKey: ['cohorts', slug], queryFn: ({ signal }) => api.cohorts(slug, signal) });
 
-export const useFlags = (slug: string, flag?: WalletFlag, enabled = true) =>
-  useQuery({ queryKey: ['flags', slug, flag ?? 'all'], queryFn: ({ signal }) => api.flags(slug, flag, signal), enabled });
+export const useFlags = (slug: string, flag: WalletFlag, limit: number) =>
+  useQuery({ queryKey: ['flags', slug, flag, limit], queryFn: ({ signal }) => api.flags(slug, flag, limit, signal) });
+
+/** One flagged wallet per flag type, for the landing example. */
+export const useFlagExamples = (slug: string, enabled: boolean) =>
+  useQuery({
+    queryKey: ['flag-examples', slug],
+    queryFn: async ({ signal }) => {
+      const pages = await Promise.all(WALLET_FLAGS.map((f) => api.flags(slug, f, 1, signal)));
+      return pages.flatMap((p) => p.data.slice(0, 1));
+    },
+    enabled,
+  });
 
 export const useMilestones = (slug: string) =>
   useQuery({ queryKey: ['milestones', slug], queryFn: ({ signal }) => api.milestones(slug, signal) });

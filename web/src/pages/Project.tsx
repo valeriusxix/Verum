@@ -165,14 +165,17 @@ const Header = ({ project }: { project: ProjectDto }) => {
   const share = useCopy();
   const badge = useCopy();
   const ownerVerified = project.claimed && project.contracts.length > 0 && project.contracts.every((c) => c.ownership === 'owner_verified');
-  const repo = safeHttpUrl(project.repo);
-  const website = safeHttpUrl(project.website);
-  const logo = safeHttpUrl(project.logo_url);
+  // Anyone can register any name and links. Until the owner is verified, the page shows neither the
+  // links nor the logo, so a copy of a known project can't send visitors to its own site (22 Dec 2026 review).
+  const trusted = !project.claimed || ownerVerified;
+  const repo = trusted ? safeHttpUrl(project.repo) : null;
+  const website = trusted ? safeHttpUrl(project.website) : null;
+  const logo = trusted ? safeHttpUrl(project.logo_url) : null;
   return (
     <header className={s.header}>
       <div className={s.identity}>
         {logo ? (
-          <img src={logo} alt="" width={48} height={48} className={s.logo} />
+          <img src={logo} alt="" width={48} height={48} className={s.logo} referrerPolicy="no-referrer" />
         ) : (
           <span className={`${s.logo} ${s.monogram} display`} aria-hidden="true">
             {project.name.slice(0, 1).toUpperCase()}
@@ -184,7 +187,7 @@ const Header = ({ project }: { project: ProjectDto }) => {
             {project.track !== null && <span className="chip">{trackLabel(project.track)}</span>}
             {project.claimed ? (
               <span
-                className="chip chip-verum"
+                className={ownerVerified ? 'chip chip-verum' : 'chip'}
                 title={project.registry_network === 'testnet' ? 'Claimed on the QIE testnet registry (until the mainnet registry deploy).' : undefined}
               >
                 Claimed{project.registry_network === 'testnet' ? ' · testnet' : ''}
@@ -195,14 +198,17 @@ const Header = ({ project }: { project: ProjectDto }) => {
               </Link>
             )}
             {ownerVerified && (
-              <span className="chip chip-verum" title="Every contract’s creator is the project owner, or signed a proof for this owner">
-                Owner verified
+              <span
+                className="chip chip-verum"
+                title="The project’s wallet deployed or owns every contract listed here, or their deployer signed a proof for it. The name, links and team are the project’s own words: Verum doesn’t check them."
+              >
+                Deployer verified
               </span>
             )}
             {project.claimed && !ownerVerified && (
               <span
                 className="chip chip-noise"
-                title="Claimed, but the owner neither deployed every contract listed here nor owns it on-chain. It becomes “Owner verified” once each contract’s deployer signs an ownership proof, or the owner becomes its on-chain owner."
+                title="Claimed, but the owner neither deployed every contract listed here nor owns it on-chain. Its links are hidden. It becomes “Deployer verified” once each contract’s deployer signs an ownership proof, or the owner becomes its on-chain owner."
               >
                 Unverified owner
               </span>

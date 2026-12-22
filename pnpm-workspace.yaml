@@ -10,3 +10,10 @@ allowBuilds:
   bufferutil: false
   keccak: false
   utf-8-validate: false
+overrides:
+  # The web app connects through browser-injected wallets only (`injected`, exported by wagmi itself).
+  # wagmi's connector bundle would install ~400 packages of wallet SDKs we never load, some with known
+  # vulnerabilities (22 Dec 2026 review). Remove this line before importing from 'wagmi/connectors'.
+  'wagmi>@wagmi/connectors': '-'
+  # viem pins an older ws with a known denial-of-service bug.
+  ws@8: ^8.23.0

@@ -10,12 +10,15 @@
  * decision 21 Nov).
  */
 import {
+  CLAIM_RANK,
   MAX_CONTRACTS_PER_PROJECT,
   MAX_MILESTONES,
+  MAX_MILESTONE_WINDOW_DAYS,
   MILESTONE_METRICS,
   MILESTONE_PRESETS,
   QIE_TESTNET_FAUCET,
   QIE_WALLET_NAME,
+  claimRank,
   encodeMetadataURI,
   explorerAddressSchema,
   normalizeQieAddress,
@@ -111,7 +114,8 @@ const useContractOwner = (address: string | null) =>
 
 /**
  * Can `me` take this pre-indexed page (claim rule, owner decision 16 Dec)? True if `me` deployed,
- * or is the on-chain owner of, at least one of its contracts. Null while unknown.
+ * or is the on-chain owner of, at least one of its contracts. Null while unknown. The worker applies
+ * the same test (`mayTakePage`): without it the page keeps its URL and the new project gets another.
  */
 const usePageClaimable = (page: ProjectDto | null | undefined, me: string | null) =>
   useQuery({
@@ -119,6 +123,7 @@ const usePageClaimable = (page: ProjectDto | null | undefined, me: string | null
     enabled: Boolean(page) && me !== null,
     staleTime: 5 * 60_000,
     queryFn: async () => {
+      if (page!.contracts.length === 0) return true;
       for (const c of page!.contracts) {
         if (qualifiesForContract(me, { creator: c.creator_address }, false)) return true;
         if (qualifiesForContract(me, { creator: null, onchainOwner: await readContractOwner(c.address) }, false)) return true;
@@ -304,7 +309,13 @@ const ContractRow = ({
     if (held && heldPage.data !== undefined) {
       const holderName = <Link to={`/p/${held.slug}`}>{held.name}</Link>;
       const holderKind = heldPage.data?.data.claimed ? 'the claimed project' : held.slug === claimSlug ? 'this pre-indexed page' : 'the pre-indexed page';
-      if (mine) {
+      const other = heldPage.data?.data.claimed ? heldPage.data.data : null;
+      // Another claimed project: the stronger claim holds the contract (same rule as the worker).
+      const chain = { creator: d.creator, onchainOwner };
+      const otherProof =
+        other?.contracts.find((c) => c.address === address)?.ownership === 'owner_verified' && !qualifiesForContract(other.owner_address, chain, false);
+      const otherRank = other ? claimRank(other.owner_address, chain, otherProof) : CLAIM_RANK.none;
+      if (mine && claimRank(me, chain, false) > otherRank) {
         msg = (
           <>
             {msg}
@@ -319,7 +330,12 @@ const ContractRow = ({
           <>
             {msg}
             <span className={`${s.note} noise`}>
-              Stays on {holderKind} {holderName}: this wallet didn’t deploy it and isn’t its on-chain owner. {whoCan}
+              Stays on {holderKind} {holderName}:{' '}
+              {mine ? (
+                'that project has at least as strong a claim (its wallet is the contract’s current owner, or the deployer signed for it).'
+              ) : (
+                <>this wallet didn’t deploy it and isn’t its on-chain owner. {whoCan}</>
+              )}
             </span>
           </>
         );
@@ -392,7 +408,7 @@ const slotInput = (sl: Slot): MilestoneInput | 'none' | string => {
   // The registry stores D7 in basis points (0.01%): anything smaller rounds to 0, which it rejects.
   if (sl.metric === 'd7_retention' && Math.round(t * 100) < 1) return 'D7 retention target must be at least 0.01%.';
   if (sl.metric !== 'd7_retention' && !Number.isInteger(t)) return 'Target must be a whole number.';
-  if (!Number.isInteger(w) || w < 1 || w > 3650) return 'Window must be 1–3650 days.';
+  if (!Number.isInteger(w) || w < 1 || w > MAX_MILESTONE_WINDOW_DAYS) return `Window must be 1–${MAX_MILESTONE_WINDOW_DAYS} days.`;
   return { metric: sl.metric, target: sl.metric === 'd7_retention' ? t / 100 : t, window_days: w };
 };
 
@@ -491,7 +507,7 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   const onchain = useSlugOnchain(slugOk ? slug : null);
   const inVerum = useSlugInVerum(slugQ);
   const preindexed = inVerum.data && !inVerum.data.data.claimed ? inVerum.data.data : null;
-  const pageClaimable = usePageClaimable(preindexed, me);
+  const pageClaimable = usePageClaimable(claim ?? preindexed, me);
   let slugError: string | null = null;
   let slugHint: ReactNode = 'Lowercase letters, digits and dashes, 3–32 chars. Your page: /p/<slug>. It can’t be changed later.';
   if (slug && !slugOk) slugError = 'Use 3–32 characters: a–z, 0–9 and -.';
@@ -526,7 +542,7 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   });
   // Claim rule (owner decision 16 Dec): a pre-indexed page can only be claimed by a wallet that
   // deployed, or is the on-chain owner of, at least one of the contracts listed.
-  const claimAllowed = filledRows.some((r) => verdicts[r.key]?.mine);
+  const claimAllowed = filledRows.some((r) => verdicts[r.key]?.mine) && pageClaimable.data !== false;
   const setVerdict = useMemo(() => {
     const cache = new Map<number, (v: RowCheck) => void>();
     return (key: number) => {
@@ -587,11 +603,11 @@ const RegisterForm = ({ claim }: { claim: ProjectDto | null }) => {
   else if (contractsBlocked) problems.push('Fix or wait for the contract checks.');
   else if (claim && !claimAllowed) {
     problems.push(
-      'This wallet didn’t deploy any of these contracts and isn’t their on-chain owner, so it can’t claim this page. Connect the ' +
+      'This wallet didn’t deploy any of this page’s contracts and isn’t their on-chain owner, so it can’t claim it. Connect the ' +
         'deployer’s wallet (or the contracts’ current owner).',
     );
   }
-  if (!claim && preindexed && me !== null && pageClaimable.isPending) problems.push('Checking who may use this slug…');
+  if ((claim ?? preindexed) && me !== null && pageClaimable.isPending) problems.push('Checking who may use this slug…');
   if (teamErrors.some(Boolean)) problems.push('Fix the team wallets.');
   if (milestonesBad) problems.push('Fix the milestones.');
   const busy = phase.k === 'switching' || phase.k === 'signing' || phase.k === 'pending';

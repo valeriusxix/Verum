@@ -115,8 +115,8 @@ export const MilestonesPanel = ({ slug, claimed }: { slug: string; claimed: bool
 const FLAG_TONE: Record<WalletFlag, string> = { team: 'recorded', bot: 'noise', burst: 'noise', fresh_single: 'recorded' };
 const LIST_CAP = 200;
 
-const FlagList = ({ slug, flag }: { slug: string; flag: WalletFlag }) => {
-  const q = useFlags(slug, flag);
+const FlagList = ({ slug, flag, total }: { slug: string; flag: WalletFlag; total: number }) => {
+  const q = useFlags(slug, flag, LIST_CAP);
   if (q.isError) return <ErrorNote error={q.error} what={`${flag} wallets`} />;
   if (!q.data) return <Skeleton h={60} />;
   const rows = q.data.data;
@@ -130,9 +130,9 @@ const FlagList = ({ slug, flag }: { slug: string; flag: WalletFlag }) => {
           </li>
         ))}
       </ul>
-      {rows.length > LIST_CAP && (
+      {total > LIST_CAP && (
         <p className="muted">
-          Showing {LIST_CAP} of {fmtInt(rows.length)}. All of them: <span className="mono">GET /v1/projects/{slug}/flags?flag={flag}</span>
+          Showing {LIST_CAP} of {fmtInt(total)}. All of them: <span className="mono">GET /v1/projects/{slug}/flags?flag={flag}</span>
         </p>
       )}
     </div>
@@ -177,7 +177,7 @@ export const SignalPanel = ({ slug, counts, loading }: { slug: string; counts: R
                     {n === 0 ? '' : isOpen ? '−' : '+'}
                   </span>
                 </button>
-                {isOpen && <FlagList slug={slug} flag={f} />}
+                {isOpen && <FlagList slug={slug} flag={f} total={n} />}
               </li>
             );
           })}
@@ -415,8 +415,8 @@ export const SealsPanel = ({ slug }: { slug: string }) => {
         <Skeleton h={120} />
       ) : list.length === 0 ? (
         <Empty>
-          No Seals yet. Verum writes one per claimed project each day at 00:05 UTC, starting the day after it registers on the
-          mainnet registry.
+          No Seals yet. Verum writes one each day after 00:05 UTC for every claimed project whose contracts are all deployer-verified,
+          starting the day after it registers on the mainnet registry.
         </Empty>
       ) : (
         <div className={s.sealsBody}>
@@ -483,7 +483,7 @@ export const SealsPanel = ({ slug }: { slug: string }) => {
 
 // wagmi loads only when a creator-signature button is on screen.
 const ProveOwnership = lazy(() => import('../wallet/ProveOwnership'));
-const ProveButton = (p: { slug: string; contract: string; creator: string }) => (
+const ProveButton = (p: { slug: string; onchainId: number | null; contract: string; creator: string }) => (
   <Suspense fallback={<button type="button" className="btn btn-sm" disabled>Sign as creator</button>}>
     <ProveOwnership {...p} />
   </Suspense>
@@ -491,7 +491,7 @@ const ProveButton = (p: { slug: string; contract: string; creator: string }) => 
 
 const OWNERSHIP: Record<ContractDto['ownership'], { label: string; cls: string; title: string }> = {
   owner_verified: {
-    label: 'Owner verified',
+    label: 'Deployer verified',
     cls: 'chip chip-verum',
     title: 'The project owner deployed this contract, is its on-chain owner(), or the deployer signed a proof for this owner.',
   },
@@ -550,7 +550,7 @@ export const ContractsPanel = ({ project }: { project: ProjectDto | null }) => (
                     </span>
                     {c.ownership === 'unverified_claim' && c.creator_address && (
                       <div className={s.cellAction}>
-                        <ProveButton slug={project.slug} contract={c.address} creator={c.creator_address} />
+                        <ProveButton slug={project.slug} onchainId={project.onchain_project_id} contract={c.address} creator={c.creator_address} />
                       </div>
                     )}
                   </td>
@@ -595,7 +595,9 @@ const PendingClaims = ({ project }: { project: ProjectDto }) => (
                 {c.creator_address ? <> (<Address address={c.creator_address} />)</> : null} signs an ownership proof for this project
                 {c.onchain_owner ? <>, or when this project’s owner becomes its on-chain owner (now <Address address={c.onchain_owner} />)</> : null}.
               </span>
-              {c.creator_address && <ProveButton slug={project.slug} contract={c.address} creator={c.creator_address} />}
+              {c.creator_address && (
+                <ProveButton slug={project.slug} onchainId={project.onchain_project_id} contract={c.address} creator={c.creator_address} />
+              )}
             </>
           )}
         </li>

@@ -26,9 +26,8 @@ import {
   qieTestnet,
 } from '@verum/shared';
 import { BaseError, ContractFunctionRevertedError, UserRejectedRequestError, type EIP1193Provider } from 'viem';
-import { createConfig, fallback, http, type Connector } from 'wagmi';
+import { createConfig, fallback, http, injected, type Connector } from 'wagmi';
 import { switchChain } from 'wagmi/actions';
-import { injected } from 'wagmi/connectors';
 
 type WindowWithWallets = Window & { qie?: EIP1193Provider; ethereum?: EIP1193Provider };
 

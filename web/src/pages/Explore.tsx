@@ -81,7 +81,10 @@ const useWindowedRows = (count: number, enabled: boolean, anchor: RefObject<HTML
 const Status = ({ p }: { p: ProjectListItem }) =>
   p.claimed ? (
     p.owner_verified ? (
-      <span className="chip chip-verum" title="Every contract’s creator is the owner, or signed a proof for this owner">
+      <span
+        className="chip chip-verum"
+        title="The project’s wallet deployed or owns every contract listed, or their deployer signed a proof for it. Verum doesn’t check names or links."
+      >
         Claimed
       </span>
     ) : (

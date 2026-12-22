@@ -84,8 +84,9 @@ export const api = {
   metrics: (slug: string, range: MetricRange, signal?: AbortSignal) =>
     get<DailyMetricDto[]>(`/v1/projects/${enc(slug)}/metrics?range=${range}`, signal),
   cohorts: (slug: string, signal?: AbortSignal) => get<CohortDto[]>(`/v1/projects/${enc(slug)}/cohorts`, signal),
-  flags: (slug: string, flag?: WalletFlag, signal?: AbortSignal) =>
-    get<FlagDto[]>(`/v1/projects/${enc(slug)}/flags${flag ? `?flag=${flag}` : ''}`, signal),
+  /** The first `limit` wallets with this flag (`meta.next_cursor` if there are more). */
+  flags: (slug: string, flag: WalletFlag, limit: number, signal?: AbortSignal) =>
+    get<FlagDto[]>(`/v1/projects/${enc(slug)}/flags?flag=${flag}&limit=${limit}`, signal),
   milestones: (slug: string, signal?: AbortSignal) => get<MilestonesDto>(`/v1/projects/${enc(slug)}/milestones`, signal),
   snapshots: (slug: string, signal?: AbortSignal) => get<SnapshotListItem[]>(`/v1/projects/${enc(slug)}/snapshots`, signal),
   snapshot: (slug: string, date: string, signal?: AbortSignal) =>

@@ -3,7 +3,7 @@
  * preloader, no intro animation, nothing starts hidden (§7.1). The WebGL scene (§7.4) and the
  * GSAP/Lenis motion (§7.5) are lazy enhancements loaded after idle; under reduced motion neither loads.
  */
-import { LABELS, WALLET_FLAGS, WALLET_FLAG_RULES, type FlagDto, type WalletFlag } from '@verum/shared';
+import { LABELS, WALLET_FLAG_RULES, type WalletFlag } from '@verum/shared';
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Address, Empty, ErrorNote, Rule, SealStamp, Skeleton, TxLink } from '../components/bits';
@@ -13,7 +13,7 @@ import { REGISTRY, badgeMarkdown } from '../lib/env';
 import { ageOf, fmtAge, fmtDay, fmtDecimal, fmtInt, fmtPct } from '../lib/format';
 import { useCopy, useDocumentTitle } from '../lib/hooks';
 import { whenIdle } from '../lib/idle';
-import { useFlags, useLatestSeals, usePulse, useProject, useProjects } from '../lib/queries';
+import { useFlagExamples, useLatestSeals, usePulse, useProject, useProjects } from '../lib/queries';
 import { SceneBackdrop } from '../scene/SceneBackdrop';
 import { prefersReducedMotion } from '../scene/quality';
 import s from './Landing.module.css';
@@ -65,23 +65,13 @@ const LiveStrip = () => {
   );
 };
 
-/** One example per flag type, with its reason. */
-const pickFlags = (flags: FlagDto[]) => {
-  const out: FlagDto[] = [];
-  for (const f of WALLET_FLAGS) {
-    const hit = flags.find((x) => x.flag === f);
-    if (hit) out.push(hit);
-  }
-  return out;
-};
-
 const FLAG_CLASS: Record<WalletFlag, string> = { team: 'muted', bot: 'noise', burst: 'noise', fresh_single: 'muted' };
 
 const RecordedVsVerum = () => {
   const projects = useProjects();
   const example = projects.data?.[0];
   const project = useProject(example?.slug ?? '');
-  const flags = useFlags(example?.slug ?? '', undefined, Boolean(example));
+  const flags = useFlagExamples(example?.slug ?? '', Boolean(example));
   const st = project.data?.data.stats;
   const loading = projects.isPending || (example && project.isPending);
 
@@ -127,7 +117,7 @@ const RecordedVsVerum = () => {
               </div>
               <ul className={s.flagList}>
                 {flags.data
-                  ? pickFlags(flags.data.data).map((f) => (
+                  ? flags.data.map((f) => (
                       <li key={f.flag} title={WALLET_FLAG_RULES[f.flag]}>
                         <span className={`${s.flagName} mono ${FLAG_CLASS[f.flag]}`}>{f.flag}</span>
                         <Address address={f.address} />

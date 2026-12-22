@@ -23,7 +23,7 @@ const ENDPOINTS: [string, string][] = [
   ['GET /v1/projects/:slug', 'Project, contracts (verification, ownership, sync) and headline stats.'],
   ['GET /v1/projects/:slug/metrics?range=7d|30d|90d|all', 'Daily rows: Recorded/Verum DAU, new/returning, txs, success, QIE/QUSDC/USD volume, day price and its source.'],
   ['GET /v1/projects/:slug/cohorts', 'Organic retention cohorts by first day: size, D1, D7, D30 (null until the window has passed).'],
-  ['GET /v1/projects/:slug/flags?flag=team|bot|burst|fresh_single', 'Flagged wallets with the reason for each.'],
+  ['GET /v1/projects/:slug/flags?flag=team|bot|burst|fresh_single&limit=1000&cursor=', 'Flagged wallets with the reason for each. Up to 1,000 per page; `meta.next_cursor` leads to the next.'],
   ['GET /v1/projects/:slug/milestones', 'Up to three milestones with current value, progress and the 90-day clock.'],
   ['GET /v1/projects/:slug/snapshots', 'Seals: period_end, metrics_hash, tx_hash.'],
   ['GET /v1/projects/:slug/snapshots/:date', 'One Seal’s payload plus `canonical`, the exact string that was hashed.'],
