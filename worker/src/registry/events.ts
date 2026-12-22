@@ -1,7 +1,7 @@
 /**
  * VerumRegistry events -> typed records (§6). Pure: no I/O, so it's unit-tested.
  */
-import { decodeMilestoneMetric, decodeMilestoneTarget, verumRegistryAbi, type MilestoneMetric } from '@verum/shared';
+import { MAX_MILESTONE_WINDOW_DAYS, decodeMilestoneMetric, decodeMilestoneTarget, verumRegistryAbi, type MilestoneMetric } from '@verum/shared';
 import { decodeEventLog, type Hex, type Log } from 'viem';
 
 export interface EventMeta {
@@ -25,7 +25,7 @@ export type RegistryEvent = EventMeta &
     | { kind: 'registered'; id: number; owner: string; slug: string; metadataURI: string }
     | { kind: 'contracts'; id: number; contracts: string[] }
     | { kind: 'metadata'; id: number; metadataURI: string }
-    | { kind: 'milestones'; id: number; milestones: DecodedMilestone[]; unknownSlots: number[] }
+    | { kind: 'milestones'; id: number; milestones: DecodedMilestone[]; unknownSlots: number[]; badWindowSlots: number[] }
     | { kind: 'reached'; id: number; idx: number; value: bigint; at: number }
     | { kind: 'snapshot'; id: number; periodEnd: number; metricsHash: string }
     | { kind: 'watched'; id: number; user: string; on: boolean }
@@ -62,6 +62,7 @@ export const decodeRegistryLogs = (logs: readonly Log[]): RegistryEvent[] => {
         const raw = a.milestones as readonly { metric: Hex; target: bigint; windowDays: number; reachedAt: bigint }[];
         const milestones: DecodedMilestone[] = [];
         const unknownSlots: number[] = [];
+        const badWindowSlots: number[] = [];
         raw.forEach((m, idx) => {
           if (BigInt(m.metric) === 0n) return; // unset slot
           const metric = decodeMilestoneMetric(m.metric);
@@ -69,9 +70,14 @@ export const decodeRegistryLogs = (logs: readonly Log[]): RegistryEvent[] => {
             unknownSlots.push(idx);
             return;
           }
+          // The registry takes any uint32 above 0. Outside our range the slot counts as unset.
+          if (m.windowDays < 1 || m.windowDays > MAX_MILESTONE_WINDOW_DAYS) {
+            badWindowSlots.push(idx);
+            return;
+          }
           milestones.push({ idx, metric, target: decodeMilestoneTarget(metric, m.target), windowDays: Number(m.windowDays), reachedAt: Number(m.reachedAt) });
         });
-        out.push({ ...meta, kind: 'milestones', id, milestones, unknownSlots });
+        out.push({ ...meta, kind: 'milestones', id, milestones, unknownSlots, badWindowSlots });
         break;
       }
       case 'MilestoneReached':

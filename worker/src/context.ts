@@ -18,7 +18,7 @@ export const createContext = () => {
   const sql = createDb(env.DATABASE_URL, env.DATABASE_CA_CERT);
   const api = createExplorerApi(new ExplorerClient({ explorer: NETWORKS[env.VERUM_NETWORK].explorer }));
   const rpc = createRpc(env.VERUM_NETWORK);
-  const deps: SyncDeps = { sql, api, rpc, log: logger('sync') };
+  const deps: SyncDeps = { sql, api, rpc, log: logger('sync'), maxRows: env.MAX_ROWS_PER_PROJECT };
 
   const registryNetwork = env.REGISTRY_NETWORK ?? env.VERUM_NETWORK;
   const registry = resolveRegistry(registryNetwork, env.REGISTRY_ADDRESS);
@@ -42,12 +42,13 @@ export const createContext = () => {
     attesterDeps = {
       sql,
       api,
-      rollup: { sql, rpc, log: logger('rollup') },
+      rollup: { sql, rpc, log: logger('rollup'), maxRows: env.MAX_ROWS_PER_PROJECT },
       log: logger('attester'),
       registry: { network: registry.network, address: registry.address },
       publicClient: createPublicClient({ chain: net.chain, transport }) as PublicClient,
       wallet: createWalletClient({ account: privateKeyToAccount(pk), chain: net.chain, transport }),
       minBalanceQie: env.ATTESTER_MIN_BALANCE_QIE ?? null,
+      maxTxsPerDay: env.ATTESTER_MAX_TXS_PER_DAY,
     };
   }
   return { env, sql, api, rpc, deps, registryDeps, attesterDeps };

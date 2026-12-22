@@ -6,10 +6,10 @@ import { syncChainActivity } from '../activity';
 import { syncPulse } from '../pulse';
 import { rollupAll } from '../rollup';
 
-const { sql, api, rpc } = createContext();
+const { env, sql, api, rpc } = createContext();
 try {
   await syncPrices({ sql, rpc, api, log: logger('prices') });
-  await rollupAll({ sql, rpc, log: logger('rollup') }, Date.now(), { force: process.argv.includes('--force') });
+  await rollupAll({ sql, rpc, log: logger('rollup'), maxRows: env.MAX_ROWS_PER_PROJECT }, Date.now(), { force: process.argv.includes('--force') });
   await syncPulse({ sql, rpc, api, log: logger('pulse') });
   await syncChainActivity({ sql, api, log: logger('activity') });
 } finally {

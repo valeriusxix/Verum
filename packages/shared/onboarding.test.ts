@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CLAIM_RANK,
+  claimRank,
   decodeMetadataURI,
   decodeMilestoneTarget,
   encodeMetadataURI,
@@ -10,7 +12,8 @@ import {
   toMilestoneArgs,
 } from './onboarding';
 import { decodeMilestoneMetric } from './registry';
-import { projectMetadataSchema, safeHttpUrl } from './schemas';
+import { milestoneDeadline } from './metrics';
+import { isCleanText, milestoneInputSchema, projectMetadataSchema, safeHttpUrl } from './schemas';
 
 test('milestone targets: counts and USD as integers, D7 in basis points', () => {
   assert.equal(encodeMilestoneTarget('organic_wau', 25), 25n);
@@ -81,4 +84,30 @@ test('metadata links: only http(s); a bad link is dropped without losing the res
   assert.equal(projectMetadataSchema.safeParse({ name: 'x', track: 5, site: 'javascript:alert(1)' }).success, false);
   const m = decodeMetadataURI(JSON.stringify({ name: 'Proj', track: 5, site: 'javascript:alert(1)', repo: 'https://github.com/a/b', logo: 7 }));
   assert.deepEqual(m, { name: 'Proj', track: 5, repo: 'https://github.com/a/b', team_wallets: [] });
+});
+
+test('claim rank: control beats having deployed it once; a proof counts while the deployer is in control (22 Dec review)', () => {
+  const kept = { creator: '0xdep', onchainOwner: null };
+  const handedOver = { creator: '0xdep', onchainOwner: '0xnew' };
+  assert.equal(claimRank('0xdep', kept, false), CLAIM_RANK.controls);
+  assert.equal(claimRank('0xdep', handedOver, false), CLAIM_RANK.former);
+  assert.equal(claimRank('0xnew', handedOver, false), CLAIM_RANK.controls);
+  assert.equal(claimRank('0xother', kept, false), CLAIM_RANK.none);
+  assert.equal(claimRank(null, kept, false), CLAIM_RANK.none);
+  assert.equal(claimRank('0xother', kept, true), CLAIM_RANK.assigned);
+  assert.ok(claimRank('0xother', handedOver, true) < CLAIM_RANK.controls, 'an old deployer cannot sign away what it handed over');
+});
+
+test('metadata text: no control or direction-changing characters (22 Dec review)', () => {
+  assert.equal(isCleanText('Verum — déjà vu 真'), true);
+  for (const bad of ['a\0b', 'a\nb', 'a\u202Eb', 'a\u2066b']) assert.equal(isCleanText(bad), false, JSON.stringify(bad));
+  assert.equal(projectMetadataSchema.safeParse({ name: 'evil\u202Eknil', track: 5, team_wallets: [] }).success, false);
+});
+
+test('milestone windows: 1 to 3650 days; the deadline of any stored window is a valid date (22 Dec review)', () => {
+  const m = (window_days: number) => ({ metric: 'organic_wau' as const, target: 10, window_days });
+  assert.equal(milestoneInputSchema.safeParse(m(3650)).success, true);
+  assert.equal(milestoneInputSchema.safeParse(m(3651)).success, false);
+  assert.throws(() => toMilestoneArgs([m(3651)]));
+  for (const w of [-5, 0, 90, 2 ** 31, 2 ** 32 - 1]) assert.match(milestoneDeadline('2026-12-10', w), /^\d{4}-\d{2}-\d{2}$/);
 });

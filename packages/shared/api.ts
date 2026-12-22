@@ -9,6 +9,8 @@ import type { PriceSource } from './schemas';
 export interface ApiMeta {
   generated_at: string;
   price_source: PriceSource | null;
+  /** /flags only: pass as `?cursor=` for the next page; null on the last one. */
+  next_cursor?: string | null;
 }
 
 export interface ApiEnvelope<T> {

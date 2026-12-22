@@ -4,6 +4,8 @@
  * be explained by these definitions, it's a bug (§12).
  */
 
+import { MAX_MILESTONE_WINDOW_DAYS } from './limits';
+
 // ---------------------------------------------------------------- §5.4 metric definitions
 
 export interface MetricDefinition {
@@ -208,9 +210,14 @@ export const milestoneClockStart = (registeredAt: string | Date | null | undefin
   return day > WINNERS_DATE_UTC ? day : WINNERS_DATE_UTC;
 };
 
-/** Last day a milestone can be marked: clock start + its window (exclusive, 00:00 UTC). */
-export const milestoneDeadline = (clockStart: string, windowDays: number): string =>
-  new Date(Date.parse(`${clockStart}T00:00:00Z`) + windowDays * 86_400_000).toISOString().slice(0, 10);
+/**
+ * Last day a milestone can be marked: clock start + its window (exclusive, 00:00 UTC). The window is
+ * capped at MAX_MILESTONE_WINDOW_DAYS, so no stored value can push the date out of range and throw.
+ */
+export const milestoneDeadline = (clockStart: string, windowDays: number): string => {
+  const days = Math.min(Math.max(0, windowDays), MAX_MILESTONE_WINDOW_DAYS);
+  return new Date(Date.parse(`${clockStart}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+};
 
 // ---------------------------------------------------------------- implementation rules (20 Nov 2026)
 // Shown on the API docs page next to §5.4. Every rule here was settled by the project owner on

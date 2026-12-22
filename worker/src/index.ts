@@ -8,6 +8,7 @@
  */
 import { NETWORKS, PREINDEX_INTERVAL_MS, REGISTRY_POLL_MS, ROLLUP_INTERVAL_MS, SYNC_INTERVAL_MS } from '@verum/shared';
 import { createContext } from './context';
+import { unverifiedDb } from './db';
 import { migrate } from './db/migrate';
 import { logger } from './log';
 import { syncPrices } from './prices';
@@ -32,20 +33,29 @@ const main = async () => {
     once,
   });
 
+  if (unverifiedDb(env.DATABASE_URL, env.DATABASE_CA_CERT)) log.warn('database certificate is not verified: set DATABASE_CA_CERT (see .env.example)');
   await migrate(sql);
   const scheduler = new Scheduler(deps);
 
   let listening = false;
+  /** When the listener last finished a pass. Behind for this long = something needs a look. */
+  let lastPassAt = Date.now();
+  const LISTENER_STALL_MS = 10 * 60_000;
   const listen = async () => {
     if (!registryDeps || listening) return;
     listening = true;
     try {
       const r = await syncRegistry(registryDeps);
-      if (r.events) log.info('registry pass', { events: r.events, new_contracts: r.newContracts, head: r.head });
+      lastPassAt = Date.now();
+      if (r.events) log.info('registry pass', { events: r.events, failed: r.failed, new_contracts: r.newContracts, head: r.head });
       // New registrations jump the queue (§5.1.4): start their backfill now, not at the next tick.
       if (r.newContracts > 0) void scheduler.tick();
     } catch (err) {
-      log.error('registry pass failed', { error: err instanceof Error ? err.message : String(err) });
+      const stalledMs = Date.now() - lastPassAt;
+      log.error(stalledMs > LISTENER_STALL_MS ? 'REGISTRY LISTENER STALLED: new registrations are not being read' : 'registry pass failed', {
+        error: err instanceof Error ? err.message : String(err),
+        minutes_behind: Math.round(stalledMs / 60_000),
+      });
     } finally {
       listening = false;
     }
@@ -82,7 +92,7 @@ const main = async () => {
       await syncPrices({ sql, rpc, api, log: logger('prices') }).catch((err) =>
         log.error('price sync failed', { error: err instanceof Error ? err.message : String(err) }),
       );
-      await rollupAll({ sql, rpc, log: logger('rollup') });
+      await rollupAll({ sql, rpc, log: logger('rollup'), maxRows: env.MAX_ROWS_PER_PROJECT });
       await syncPulse({ sql, rpc, api, log: logger('pulse') }).catch((err) =>
         log.error('pulse failed', { error: err instanceof Error ? err.message : String(err) }),
       );

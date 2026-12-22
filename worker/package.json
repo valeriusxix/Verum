@@ -15,7 +15,8 @@
     "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p .",
     "rollup": "tsx --env-file-if-exists=../.env src/cli/rollup.ts",
-    "preindex": "tsx --env-file-if-exists=../.env src/cli/preindex.ts"
+    "preindex": "tsx --env-file-if-exists=../.env src/cli/preindex.ts",
+    "moderate": "tsx --env-file-if-exists=../.env src/cli/moderate.ts"
   },
   "dependencies": {
     "@verum/shared": "workspace:*",

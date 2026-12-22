@@ -9,8 +9,12 @@
 import { isAddress } from 'viem';
 import { z } from 'zod';
 import { MILESTONE_METRICS, MILESTONE_OPS, WALLET_FLAGS } from './metrics';
-import { API_DEFAULT_PAGE_LIMIT, MAX_CONTRACTS_PER_PROJECT, SLUG_PATTERN } from './limits';
+import { API_DEFAULT_PAGE_LIMIT, API_FLAGS_PAGE_LIMIT, MAX_CONTRACTS_PER_PROJECT, MAX_MILESTONE_WINDOW_DAYS, SLUG_PATTERN } from './limits';
 import { normalizeQieAddress } from './bech32';
+
+// In a browser, zod must not test whether it may compile code from strings: the site's
+// Content-Security-Policy forbids that (web/vercel.json) and would report every attempt.
+if ('document' in globalThis) z.config({ jitless: true });
 
 // ---------------------------------------------------------------- primitives
 
@@ -206,10 +210,19 @@ export const explorerSmartContractCountersSchema = z.looseObject({
 // ---------------------------------------------------------------- registry metadataURI JSON (§6)
 
 /**
+ * Text that came from a user (registry metadata is any string a wallet sends). Control characters
+ * break storage (Postgres text can't hold NUL) and bidirectional overrides can make a name read as a
+ * different one, so neither is accepted.
+ */
+export const isCleanText = (s: string): boolean => !/[\p{Cc}\u202A-\u202E\u2066-\u2069]/u.test(s);
+
+/**
  * A link shown on a project page: http(s) only. `javascript:`, `data:` and other schemes are rejected,
  * because the page renders these as clickable links and images (16 Dec 2026 review).
  */
-export const httpUrlSchema = z.url({ protocol: /^https?$/, message: 'expected an http:// or https:// link' });
+export const httpUrlSchema = z
+  .url({ protocol: /^https?$/, message: 'expected an http:// or https:// link' })
+  .refine(isCleanText, 'control characters are not allowed');
 
 /** The link if it is a valid http(s) URL, else null. For values stored before httpUrlSchema existed. */
 export const safeHttpUrl = (value: string | null | undefined): string | null =>
@@ -217,7 +230,7 @@ export const safeHttpUrl = (value: string | null | undefined): string | null =>
 
 /** `metadataURI` JSON: name, track, repo, site, logo, team wallets. */
 export const projectMetadataSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: z.string().min(1).max(80).refine(isCleanText, 'control characters are not allowed'),
   track: trackSchema,
   repo: httpUrlSchema.optional(),
   site: httpUrlSchema.optional(),
@@ -341,7 +354,11 @@ export const METRIC_RANGES = ['7d', '30d', '90d', 'all'] as const;
 export const metricsQuerySchema = z.object({ range: z.enum(METRIC_RANGES).default('30d') });
 
 /** GET /v1/projects/:slug/flags?flag=bot */
-export const flagsQuerySchema = z.object({ flag: walletFlagSchema.optional() });
+export const flagsQuerySchema = z.object({
+  flag: walletFlagSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(API_FLAGS_PAGE_LIMIT).default(API_FLAGS_PAGE_LIMIT),
+  cursor: z.string().max(256).optional(),
+});
 
 /** GET /v1/contracts/:address (0x only; the omnibox converts qie1… first). */
 export const contractParamSchema = z.object({ address: addressSchema });
@@ -403,7 +420,7 @@ export const milestoneInputSchema = z.object({
   metric: milestoneMetricSchema,
   op: milestoneOpSchema.default('>='),
   target: z.coerce.number().positive(),
-  window_days: z.coerce.number().int().positive(),
+  window_days: z.coerce.number().int().positive().max(MAX_MILESTONE_WINDOW_DAYS),
 });
 
 export const registerInputSchema = z.object({

@@ -33,6 +33,8 @@ export interface SyncDeps {
   api: ExplorerApi;
   rpc: Rpc;
   log: Logger;
+  /** A backfill stops here (DEFAULT_MAX_ROWS_PER_PROJECT). */
+  maxRows: number;
 }
 
 export interface SyncResult {
@@ -147,10 +149,17 @@ const backfill = async (d: SyncDeps, address: string, head: number, priority: Pr
   const log = d.log;
   const streams = streamsFor(d.api, address, head, priority);
   let total = 0;
+  const [{ stored } = { stored: 0 }] = await d.sql<{ stored: number }[]>`
+    select count(*)::int as stored from txs where contract = ${address}`;
+  // Checked before the first page too, so a retry of a contract that is too large costs no requests.
+  const checkSize = () => {
+    if (stored + total >= d.maxRows) throw new Error(`contract is too large to index (over ${d.maxRows} rows)`);
+  };
   log.info('backfill start', { address, head });
   await setProgress(d.sql, address, { status: 'backfilling', head, progress: 0 });
 
   try {
+    checkSize();
     for (const [i, s] of streams.entries()) {
       const [{ max } = { max: null }] = await d.sql<{ max: string | null }[]>`
         select max(block)::text as max from txs where contract = ${address} and kind = ${s.kind}`;
@@ -167,6 +176,7 @@ const backfill = async (d: SyncDeps, address: string, head: number, priority: Pr
       })) {
         await insertRows(d.sql, rows);
         total += rows.length;
+        checkSize();
         const cursor = rows[rows.length - 1]!.block;
         base ??= rows[0]!.block;
         // Streams run one after another: each is a third of the bar.

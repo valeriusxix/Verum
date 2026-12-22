@@ -11,6 +11,7 @@
  */
 import { base64 } from '@scure/base';
 import { getAddress, type Hex } from 'viem';
+import { MAX_MILESTONE_WINDOW_DAYS } from './limits';
 import type { MilestoneMetric } from './metrics';
 import { MAX_MILESTONES } from './metrics';
 import { encodeMilestoneMetric } from './registry';
@@ -77,7 +78,9 @@ export interface MilestoneInput {
 export const toMilestoneArgs = (inputs: readonly MilestoneInput[]): [MilestoneArg, MilestoneArg, MilestoneArg] => {
   if (inputs.length > MAX_MILESTONES) throw new Error(`at most ${MAX_MILESTONES} milestones`);
   const out: MilestoneArg[] = inputs.map((m) => {
-    if (!Number.isInteger(m.window_days) || m.window_days < 1 || m.window_days > 2 ** 32 - 1) throw new Error('window_days must be a positive integer');
+    if (!Number.isInteger(m.window_days) || m.window_days < 1 || m.window_days > MAX_MILESTONE_WINDOW_DAYS) {
+      throw new Error(`window_days must be 1–${MAX_MILESTONE_WINDOW_DAYS}`);
+    }
     return { metric: encodeMilestoneMetric(m.metric), target: encodeMilestoneTarget(m.metric, m.target), windowDays: m.window_days, reachedAt: 0n };
   });
   while (out.length < MAX_MILESTONES) out.push(EMPTY_MILESTONE);
@@ -149,8 +152,36 @@ export const decodeMetadataURI = (uri: string): ProjectMetadata | null => {
 
 // ---------------------------------------------------------------- claim rule (owner decision 16 Dec 2026)
 
+/** How strong a project's claim to a contract is. Higher wins; equal claims leave it where it is. */
+export const CLAIM_RANK = { none: 0, former: 1, controls: 2, assigned: 3 } as const;
+export type ClaimRank = (typeof CLAIM_RANK)[keyof typeof CLAIM_RANK];
+
 /**
- * May `owner` (the registering project's owner wallet) take this tracked contract, e.g. from a
+ * Strength of `owner`'s claim to a contract. The wallet in control is the contract's current
+ * on-chain `owner()`, or its deployer when it has none:
+ *   3 assigned : the wallet in control signed an ownership proof for this project
+ *   2 controls : the project's owner IS the wallet in control
+ *   1 former   : the deployer (or a proof it signed), after `owner()` moved to someone else
+ *   0 none
+ * Ranked since the 22 Dec 2026 review: under the 16 Dec rule the deployer and the current owner()
+ * both simply "qualified", so a contract both of them listed changed page on every pass.
+ */
+export const claimRank = (
+  owner: string | null,
+  contract: { creator: string | null; onchainOwner?: string | null },
+  hasProof: boolean,
+): ClaimRank => {
+  const o = owner?.toLowerCase() ?? null;
+  const creator = contract.creator?.toLowerCase() ?? null;
+  const control = contract.onchainOwner?.toLowerCase() ?? creator;
+  if (hasProof && control === creator) return CLAIM_RANK.assigned;
+  if (o !== null && o === control) return CLAIM_RANK.controls;
+  if (hasProof || (o !== null && o === creator)) return CLAIM_RANK.former;
+  return CLAIM_RANK.none;
+};
+
+/**
+ * May `owner` (the registering project's owner wallet) take this tracked contract from a
  * pre-indexed page? Yes if it deployed it (explorer creator), is its current on-chain `owner()`
  * (the deployer handed it over), or holds a creator-signed ownership proof. Shared by the worker
  * (which enforces it) and the /register form (which explains it before anything is signed).
@@ -159,12 +190,7 @@ export const qualifiesForContract = (
   owner: string | null,
   contract: { creator: string | null; onchainOwner?: string | null },
   hasProof: boolean,
-): boolean => {
-  if (hasProof) return true;
-  if (owner === null) return false;
-  const o = owner.toLowerCase();
-  return (contract.creator !== null && contract.creator.toLowerCase() === o) || (contract.onchainOwner != null && contract.onchainOwner.toLowerCase() === o);
-};
+): boolean => claimRank(owner, contract, hasProof) > CLAIM_RANK.none;
 
 // ---------------------------------------------------------------- ownership proof (§6)
 

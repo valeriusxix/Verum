@@ -31,6 +31,8 @@ export interface RollupDeps {
   sql: Sql;
   rpc: Rpc;
   log: Logger;
+  /** A project with more rows is not rolled up; they are held in memory (DEFAULT_MAX_ROWS_PER_PROJECT). */
+  maxRows: number;
 }
 
 /** Chain-wide sent-tx counts for fresh_single candidates, cached for 24 h in wallet_chain_stats. */
@@ -135,6 +137,11 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const [fp] = await d.sql<{ n: string; origins: string; nonces: string; max: string | null }[]>`
     select count(*)::text as n, count(origin_addr)::text as origins, count(nonce)::text as nonces, max(block)::text as max
     from txs where contract in ${d.sql(contracts.map((c) => c.address))}`;
+  // Thrown, not skipped: the attester rolls a project up right before sealing it, and must not go on to
+  // seal a day whose numbers were never computed.
+  if (Number(fp?.n ?? 0) > d.maxRows) {
+    throw new Error(`"${project?.slug}" has ${fp?.n} rows, over the limit of ${d.maxRows}; its page keeps the last numbers (MAX_ROWS_PER_PROJECT)`);
+  }
   const dataKey = `${fp?.n ?? 0}:${fp?.origins ?? 0}:${fp?.nonces ?? 0}:${fp?.max ?? ''}`;
   const inputsKey = `${rollupInputsKey(project?.owner_address ?? null, teamWallets, contracts)}|${dataKey}`;
 
@@ -241,7 +248,7 @@ const writeRollup = async (
 };
 
 export const rollupAll = async (d: RollupDeps, nowMs = Date.now(), opts: { force?: boolean } = {}) => {
-  const projects = await d.sql<{ id: number }[]>`select id from projects order by id`;
+  const projects = await d.sql<{ id: number }[]>`select id from projects where hidden_at is null order by id`;
   for (const p of projects) {
     try {
       await rollupProject(d, p.id, nowMs, opts);
