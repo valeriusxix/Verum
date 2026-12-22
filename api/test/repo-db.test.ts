@@ -13,6 +13,7 @@ const url = process.env.TEST_DATABASE_URL;
 const root = new URL('../../', import.meta.url);
 const OWNER = `0x${'a1'.repeat(20)}`;
 const CONTRACT = `0x${'c1'.repeat(20)}`;
+const PASSWORD = 'only-for-this-scratch-database';
 
 test('repo: works as the restricted role, which can write only ownership proofs; hidden pages are gone', { skip: url ? false : 'TEST_DATABASE_URL is not set' }, async () => {
   const name = `verum_test_api_${process.pid}`;
@@ -22,7 +23,7 @@ test('repo: works as the restricted role, which can write only ownership proofs;
     u.pathname = `/${name}`;
     if (user) {
       u.username = user;
-      u.password = 'test-only';
+      u.password = PASSWORD;
     }
     return postgres(u.href, { max: 3, onnotice() {} }) as unknown as Sql;
   };
@@ -33,7 +34,9 @@ test('repo: works as the restricted role, which can write only ownership proofs;
     const dir = new URL('worker/migrations/', root);
     await owner`create table schema_migrations (name text primary key, applied_at timestamptz not null default now())`; // as migrate.ts does
     for (const f of (await readdir(dir)).filter((x) => x.endsWith('.sql')).sort()) await owner.unsafe(await readFile(new URL(f, dir), 'utf8'));
-    const roleSql = (await readFile(new URL('scripts/api-role.sql', root), 'utf8')).replaceAll('verum_api', name).replace('CHANGE_ME', 'test-only');
+    const template = (await readFile(new URL('scripts/api-role.sql', root), 'utf8')).replaceAll('verum_api', name);
+    await assert.rejects(owner.unsafe(template), /Put your own password/, 'the placeholder password is refused');
+    const roleSql = template.replace('CHANGE_ME', PASSWORD);
     await owner.unsafe(roleSql);
     await owner.unsafe(roleSql); // safe to run again
 

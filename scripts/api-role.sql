@@ -3,16 +3,20 @@
 -- a Seal or a claim.
 --
 -- Run once in the Supabase SQL editor (after the worker has applied the migrations), with your own
--- long random password in place of CHANGE_ME. Then set API_DATABASE_URL to the same connection string
+-- random password of 20 or more letters and digits in the marked line. Then set API_DATABASE_URL to the same connection string
 -- as DATABASE_URL, with user `verum_api.<project-ref>` and that password.
 -- Safe to run again; do so when a new table is added to the list.
 
 do $$
 declare
+  pw text := 'CHANGE_ME'; -- <- your password here
   t text;
 begin
   if not exists (select from pg_roles where rolname = 'verum_api') then
-    create role verum_api login password 'CHANGE_ME';
+    if length(pw) < 20 then
+      raise exception 'Put your own password (20 or more characters) in the marked line first.';
+    end if;
+    execute format('create role verum_api login password %L', pw);
   end if;
 
   execute 'grant usage on schema public to verum_api';
