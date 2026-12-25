@@ -7,10 +7,12 @@ import {
   explorerAddressSchema,
   explorerBlocksSchema,
   explorerInternalTxResponseSchema,
+  explorerLogsResponseSchema,
   explorerTokenTxResponseSchema,
   explorerTxlistResponseSchema,
   type ExplorerAddress,
   type ExplorerInternalTxRow,
+  type ExplorerLogRow,
   type ExplorerTokenTxRow,
   type ExplorerTxlistRow,
 } from '@verum/shared';
@@ -73,6 +75,16 @@ export const createExplorerApi = (client: ExplorerClient) => ({
       opts,
     );
     return rowsOf(res, 'tokentx');
+  },
+
+  /** Logs of one event (topic0) emitted by `address`, oldest first, at most LOGS_PAGE_SIZE per call. */
+  async logs(address: string, topic0: string, r: Omit<BlockRange, 'offset'>, opts?: RequestOptions): Promise<ExplorerLogRow[]> {
+    const res = await client.v1(
+      { module: 'logs', action: 'getLogs', address, topic0, fromBlock: r.startblock, toBlock: r.endblock },
+      explorerLogsResponseSchema,
+      opts,
+    );
+    return rowsOf(res, 'getLogs');
   },
 
   /** is_contract, creator_address_hash (ownership checks), is_verified. */

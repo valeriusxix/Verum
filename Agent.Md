@@ -262,14 +262,19 @@ Additions on 20 Nov (`002_metrics.sql`, `003_int_selectors.sql`):
 - **`cohorts.size`** and **`price_ticks.round_id`** (unique).
 - **`wallet_chain_stats`** (eth_getTransactionCount cache, 24 h) and **`project_stats`** (current headline numbers, rewritten by each rollup).
 
+Additions on 25 Dec (`012_gas_free_users.sql`; 011 belongs to the 22 Dec security review branch):
+- **`tx_signers`:** the people named by a reviewed event on a relayed tx (`packages/shared/signers.ts`), one row each. `txs` stays exactly what the explorer returned.
+- **`contracts.signer_rules`:** the rules last applied to a contract. When the code's differ, its events are re-read from the first block, once. A day isn't sealed until they match.
+- **`project_stats.gas_free_mau`:** of `organic_mau`, the accounts that never sent a tx to the project themselves.
+
 ### 5.3 Organic-signal filter (the differentiator)
 Show **both** raw and organic numbers everywhere. Never hide raw. Every flagged wallet shows its reason on hover.
 
 | Flag | Rule | Notes |
 |---|---|---|
-| `team` | Wallet = contract creator, project owner, or any address the owner lists as "team" during registration. | Owners will want to self-declare, because it raises their Verum score. |
+| `team` | Wallet = contract creator, project owner, any address the owner lists as "team" during registration, or the wallet an app pays its users' gas from (25 Dec). | Owners will want to self-declare, because it raises their Verum score. |
 | `bot` | ≥ 200 txs in any 24 h, **or** inter-tx interval coefficient of variation < 0.1 over ≥ 50 txs, **or ≥ 1,000 txs in any 7 days** (added by the owner 20 Nov). | Catches cron-style updaters like 4.5. The 7-day rule catches keepers that pace themselves: BROQPrediction's keeper sent 12,678 of 12,807 txs at ~190/day with irregular timing (CV 0.86) and passed both original rules. |
-| `burst` | ≥ 20 wallets whose **first ever chain tx** (txlist `nonce == 0` on that wallet) lands in the same 10-min window and that all hit this contract. | Catches sybil farms spun up for a demo. Check `nonce` from our own data first, then RPC `eth_getTransactionCount` at the block if needed (cache it). |
+| `burst` | ≥ 20 wallets whose **first ever chain tx** (txlist `nonce == 0` on that wallet) lands in the same 10-min window and that all hit this contract, **or ≥ 10 new gas-free accounts** in such a window (25 Dec). | Catches sybil farms spun up for a demo. Check `nonce` from our own data first, then RPC `eth_getTransactionCount` at the block if needed (cache it). |
 | `fresh_single` | Wallet's only chain activity ever is a single tx to this project. | Soft flag: counted, but down-weighted in the Verum score. |
 
 **Organic wallet** = not `team`, not `bot`, not `burst`.
@@ -286,6 +291,10 @@ Show **both** raw and organic numbers everywhere. Never hide raw. Every flagged 
   - Tx success: the ext row decides; otherwise any successful row.
   - Bot and burst rules use the wallet's activity with this project.
   - Burst and fresh_single use the top-level nonce (0 = first-ever tx).
+- **Gas-free users (25 Dec):** on contracts reviewed in `packages/shared/signers.ts`, the people named by the contract's event count and the sender doesn't, unless it is one of them.
+  - The list is by address, never by event name alone: a look-alike contract can't add users.
+  - A one-time key stands for nobody; the address it pays counts.
+  - It proves each account approved its action, not that two accounts are two people. The limit of 10 in 10 minutes is a default the owner can change (`ORGANIC_FILTER.burst.minGasFree`).
   - Before any D7 window has passed, the score is **provisional**: the other three terms rescaled to 0–100.
     - **UI requirement (Day 6):** a provisional score must always carry a visible "provisional" badge, with the reason on hover. It can rank above a project whose D7 was measured, and the badge is how judges see that.
 - **Verification:**
@@ -299,6 +308,7 @@ Document the formula on the page. Transparency is the point.
 ### 5.4 Metric definitions (put these in `/packages/shared/metrics.ts` and on the API docs page)
 - **Unique wallets**: distinct `from_addr` on ext txs to the project's contracts, plus distinct `from_addr` on int txs where the top-level tx sender is an EOA. Token transfers *to* the contract count the sender.
   - Implementation note (19 Nov): an int row's `from_addr` is the immediate caller, i.e. a contract. The wallet counted is the top-level sender, `origin_addr`. Every top-level sender is an EOA.
+  - Implementation note (25 Dec): relayed txs on reviewed contracts count the people who signed (§5.3, gas-free users).
 - **DAU / WAU / MAU**: rolling 1 / 7 / 30-day unique wallets (raw and organic).
 - **New vs returning**: a wallet is new on its first day with the project.
 - **Retention Dn**: share of a cohort's wallets active again on any day in `[cohort_day+n, cohort_day+n+1)` for D1, and within days 7–13 for D7, days 30–36 for D30.

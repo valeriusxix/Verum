@@ -7,6 +7,7 @@
  */
 import {
   LABELS,
+  IMPLEMENTATION_NOTES,
   METRIC_DEFINITIONS,
   safeHttpUrl,
   PRICE_SOURCE_LABELS,
@@ -291,6 +292,11 @@ const KpiRow = ({ st, priceSource }: { st: ProjectStatsDto | null; priceSource: 
         <span className="muted">
           Updated <Time iso={st.as_of} />
         </span>
+        {st.gas_free_mau > 0 && (
+          <span className="muted" title={IMPLEMENTATION_NOTES.find((n) => n.id === 'gas_free')?.text}>
+            {fmtInt(st.gas_free_mau)} of {fmtInt(st.organic_mau)} monthly users sign while the app pays the gas
+          </span>
+        )}
         <ScoreDetails st={st} />
       </div>
     </>

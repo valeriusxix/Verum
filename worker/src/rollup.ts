@@ -7,9 +7,10 @@ import { REGISTRY_DEPLOYMENTS } from '@verum/shared';
 import type { Address } from 'viem';
 import type { Sql } from './db';
 import type { TxRow } from './ingest/normalize';
+import type { TxSigner } from './ingest/signers';
 import type { Logger } from './log';
 import { cohorts, dailyMetrics, organicSet, summarize } from './metrics/compute';
-import { computeFlags, freshSingleCandidates } from './metrics/flags';
+import { chainCountCandidates, computeFlags } from './metrics/flags';
 import { buildProjectTxs, dayIndex } from './metrics/model';
 import { dayPrices } from './metrics/prices';
 import { loadPriceTicks } from './prices';
@@ -33,7 +34,7 @@ export interface RollupDeps {
   log: Logger;
 }
 
-/** Chain-wide sent-tx counts for fresh_single candidates, cached for 24 h in wallet_chain_stats. */
+/** Chain-wide sent-tx counts for the burst / fresh_single candidates, cached for 24 h in wallet_chain_stats. */
 const chainTxCounts = async (d: RollupDeps, wallets: string[], nowMs: number): Promise<Map<string, number>> => {
   const out = new Map<string, number>();
   if (wallets.length === 0) return out;
@@ -121,8 +122,8 @@ export const rollupInputsKey = (
   });
 
 export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Date.now(), opts: { force?: boolean } = {}) => {
-  const contracts = await d.sql<{ address: string; creator_address: string | null; last_synced_block: string | null }[]>`
-    select address, creator_address, last_synced_block::text from contracts where project_id = ${projectId}`;
+  const contracts = await d.sql<{ address: string; creator_address: string | null; last_synced_block: string | null; signer_rules: string | null }[]>`
+    select address, creator_address, last_synced_block::text, signer_rules from contracts where project_id = ${projectId}`;
   if (contracts.length === 0 || contracts.some((c) => c.last_synced_block === null)) return null; // still backfilling
   const [project] = await d.sql<{ owner_address: string | null; slug: string }[]>`
     select owner_address, slug from projects where id = ${projectId}`;
@@ -135,7 +136,10 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
   const [fp] = await d.sql<{ n: string; origins: string; nonces: string; max: string | null }[]>`
     select count(*)::text as n, count(origin_addr)::text as origins, count(nonce)::text as nonces, max(block)::text as max
     from txs where contract in ${d.sql(contracts.map((c) => c.address))}`;
-  const dataKey = `${fp?.n ?? 0}:${fp?.origins ?? 0}:${fp?.nonces ?? 0}:${fp?.max ?? ''}`;
+  const signers = await d.sql<Pick<TxSigner, 'hash' | 'log_index' | 'pos' | 'signer' | 'via'>[]>`
+    select hash, log_index, pos, signer, via from tx_signers where contract in ${d.sql(contracts.map((c) => c.address))}`;
+  const rulesKey = contracts.map((c) => c.signer_rules).filter(Boolean).sort().join(',');
+  const dataKey = `${fp?.n ?? 0}:${fp?.origins ?? 0}:${fp?.nonces ?? 0}:${fp?.max ?? ''}:${signers.length}:${rulesKey}`;
   const inputsKey = `${rollupInputsKey(project?.owner_address ?? null, teamWallets, contracts)}|${dataKey}`;
 
   // Skip if the stored rows, the inputs (owner, team, contracts) and the data fingerprint are the
@@ -158,13 +162,14 @@ export const rollupProject = async (d: RollupDeps, projectId: number, nowMs = Da
     buildProjectTxs(
       rows.map((r) => ({ ...r, block: Number(r.block), nonce: r.nonce === null ? null : Number(r.nonce) })),
       new Set(addresses),
+      signers,
     ),
     addresses,
   );
 
   const creators = new Map<string, string>();
   for (const c of contracts) if (c.creator_address) creators.set(c.creator_address, c.address);
-  const chainTxCount = await withConnRetry(d, 'chain tx counts', () => chainTxCounts(d, [...new Set(freshSingleCandidates(txs))], nowMs));
+  const chainTxCount = await withConnRetry(d, 'chain tx counts', () => chainTxCounts(d, chainCountCandidates(txs), nowMs));
   const flags = computeFlags({ txs, creators, owner: project?.owner_address ?? null, teamWallets, chainTxCount });
   const organic = organicSet(txs, flags);
 

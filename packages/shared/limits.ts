@@ -15,6 +15,8 @@ export const TXLIST_PAGE_SIZE = 10_000;
  * Measured: 10,000 internal-tx rows ≈ 19.5 MB ≈ 31 s (over the 30 s timeout); 2,500 ≈ 6.5 s.
  */
 export const TXLIST_MIN_PAGE_SIZE = 500;
+/** `module=logs&action=getLogs` returns at most this many rows and takes no page size. */
+export const LOGS_PAGE_SIZE = 1_000;
 /** Re-read the last N blocks each sync to handle re-orgs. */
 export const REORG_DEPTH_BLOCKS = 20;
 export const MAX_CONCURRENT_BACKFILLS = 2;

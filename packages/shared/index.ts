@@ -2,6 +2,7 @@ export * from './chains';
 export * from './addresses';
 export * from './bech32';
 export * from './metrics';
+export * from './signers';
 export * from './limits';
 export * from './schemas';
 export * from './registry';

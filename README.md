@@ -135,7 +135,7 @@ chain switch fails with `4902`. QIE ID names are a stretch goal because there's 
 The source of truth is [`packages/shared/metrics.ts`](packages/shared/metrics.ts). The worker, the API docs
 page and the dashboard all read from it.
 
-- **Unique wallets**: distinct `from_addr` on ext txs to the project's contracts, plus distinct `from_addr` on int txs where the top-level tx sender is an EOA. Token transfers *to* the contract count the sender.
+- **Unique wallets**: distinct `from_addr` on ext txs to the project's contracts, plus distinct `from_addr` on int txs where the top-level tx sender is an EOA. Token transfers *to* the contract count the sender. When an app pays the gas for its users, the people who signed count instead of the wallet that sent the tx (see [Gas-free users](#gas-free-users)).
 - **DAU / WAU / MAU**: rolling 1 / 7 / 30-day unique wallets (raw and organic).
 - **New vs returning**: a wallet is new on its first day with the project.
 - **Retention Dn**: share of a cohort's wallets active again on day 1 (D1), days 7–13 (D7), days 30–36 (D30).
@@ -151,12 +151,26 @@ against real mainnet data, with expected values from independent SQL (`worker/te
 
 | Flag | Rule |
 |---|---|
-| `team` | Contract creator, project owner, or a self-declared team wallet |
+| `team` | Contract creator, project owner, a self-declared team wallet, or the wallet an app pays its users' gas from |
 | `bot` | ≥ 200 txs in any 24 h, or inter-tx interval CV < 0.1 over ≥ 50 txs, or ≥ 1,000 txs in any 7 days (catches keepers that pace themselves) |
-| `burst` | ≥ 20 first-ever-tx wallets in the same 10-min window, all hitting this contract |
-| `fresh_single` | Only chain activity ever is one tx to this project (soft flag) |
+| `burst` | ≥ 20 first-ever-tx wallets in the same 10-min window, all hitting this contract, or ≥ 10 new gas-free accounts in such a window |
+| `fresh_single` | Only chain activity ever is one tx to, or gas-free action in, this project (soft flag) |
 
 **Organic wallet** = not `team`, not `bot`, not `burst`.
+
+### Gas-free users
+
+Some apps pay the gas: people sign, and the app's server sends the tx. On the contracts listed in
+[`packages/shared/signers.ts`](packages/shared/signers.ts) Verum counts the people named by the contract's own
+event instead of the sender: ERC-2771 forwarders, ERC-4337 accounts, co-signed actions, and transfers claimed
+with a one-time key (there the address paid counts, not the key).
+
+- The list goes by contract **address** and is reviewed by hand. A look-alike event from any other contract changes nothing.
+- An event is listed only if the contract checks the person's approval before it emits it. `proof` says how.
+- To add a contract, add an entry. The worker re-reads that contract's history once (`contracts.signer_rules`).
+- **What it proves:** each counted account approved its action. **What it can't prove:** that two accounts are two
+  people. New keys are free, so new gas-free accounts are flagged from 10 in 10 minutes instead of 20, but accounts
+  made slowly still pass, as slowly funded wallets always have.
 
 ### Claims and milestones
 

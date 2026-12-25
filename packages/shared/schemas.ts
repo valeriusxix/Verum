@@ -151,6 +151,25 @@ export const explorerTokenTxRowSchema = z.looseObject({
 export type ExplorerTokenTxRow = z.infer<typeof explorerTokenTxRowSchema>;
 export const explorerTokenTxResponseSchema = explorerV1Envelope(explorerTokenTxRowSchema);
 
+/** Numbers in `module=logs` rows are hex; a zero can come back as a bare "0x". */
+const hexNumber = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]*$/)
+  .transform((h) => (h === '0x' ? 0 : Number.parseInt(h, 16)));
+
+/** `module=logs&action=getLogs` row, at most 1,000 per response. Cross-checked live 25 Dec 2026. */
+export const explorerLogRowSchema = z.looseObject({
+  address: z.string(),
+  blockNumber: hexNumber,
+  logIndex: hexNumber,
+  transactionHash: z.string(),
+  /** Always four entries; the unused ones are null. */
+  topics: z.array(z.string().nullable()),
+  data: z.string(),
+});
+export type ExplorerLogRow = z.infer<typeof explorerLogRowSchema>;
+export const explorerLogsResponseSchema = explorerV1Envelope(explorerLogRowSchema);
+
 // ---------------------------------------------------------------- explorer: v2 (Blockscout REST)
 
 /**

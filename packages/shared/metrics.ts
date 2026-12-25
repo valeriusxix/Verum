@@ -18,7 +18,9 @@ export const METRIC_DEFINITIONS = [
     label: 'Unique wallets',
     definition:
       "Distinct `from_addr` on ext txs to the project's contracts, plus distinct `from_addr` on int txs " +
-      'where the top-level tx sender is an EOA. Token transfers *to* the contract count the sender.',
+      'where the top-level tx sender is an EOA. Token transfers *to* the contract count the sender. ' +
+      'When an app pays the gas for its users, the people who signed count instead of the wallet that sent the tx, ' +
+      'on the contracts listed under “Gas-free users”.',
   },
   // Implementation (19 Nov 2026): for int txs the counted wallet is `txs.origin_addr`, the top-level
   // sender (always an EOA), because an int row's own `from_addr` is the calling contract.
@@ -83,14 +85,16 @@ export type WalletFlag = (typeof WALLET_FLAGS)[number];
 
 export const WALLET_FLAG_RULES: Readonly<Record<WalletFlag, string>> = {
   team:
-    'Wallet = contract creator, project owner, or any address the owner lists as "team" during registration.',
+    'Wallet = contract creator, project owner, any address the owner lists as "team" during registration, ' +
+    'or the wallet an app pays its users’ gas from.',
   bot:
     '≥ 200 txs in any 24 h, or inter-tx interval coefficient of variation < 0.1 over ≥ 50 txs, ' +
     'or ≥ 1,000 txs in any 7 days (sustained automation; added 20 Nov 2026).',
   burst:
-    '≥ 20 wallets whose first ever chain tx (nonce == 0) lands in the same 10-min window and that all hit this contract.',
+    '≥ 20 wallets whose first ever chain tx (nonce == 0) lands in the same 10-min window and that all hit this contract, ' +
+    'or ≥ 10 new gas-free accounts in such a window.',
   fresh_single:
-    "Wallet's only chain activity ever is a single tx to this project. Soft flag: counted, but down-weighted in the Verum score.",
+    "Wallet's only chain activity ever is a single tx to, or gas-free action in, this project. Soft flag: counted, but down-weighted in the Verum score.",
 };
 
 export const ORGANIC_FILTER = {
@@ -112,6 +116,8 @@ export const ORGANIC_FILTER = {
   burst: {
     /** Flag if >= this many first-ever-tx wallets… */
     minWallets: 20,
+    /** …or this many accounts that act gas-free and never sent a tx: they cost nothing to make (25 Dec 2026). */
+    minGasFree: 10,
     /** …land in the same window of this many minutes. */
     windowMinutes: 10,
   },
@@ -242,6 +248,16 @@ export const IMPLEMENTATION_NOTES = [
       'A QUSDC transfer into the project from outside also counts for the transfer sender (§5.4).',
   },
   {
+    id: 'gas_free',
+    basis: 'owner',
+    text:
+      'Some apps pay the gas: people sign, and the app’s wallet sends the tx. On the contracts Verum has reviewed for this, the ' +
+      'people named by the contract’s own event count, and the sender doesn’t. An event counts only if the contract checked the ' +
+      'person’s signature first, and only from a reviewed address, so a look-alike contract can’t add users. Where a one-time key ' +
+      'signs for each transfer, the address it pays counts instead. This proves each account approved its action. It can’t prove ' +
+      'two accounts are two people: new keys are free, so new gas-free accounts are flagged as a burst from 10 in 10 minutes, not 20.',
+  },
+  {
     id: 'tx_count',
     basis: 'owner',
     text: 'Tx count = distinct transaction hashes touching any of the project’s contracts (one swap through router → pair counts once).',
@@ -290,7 +306,8 @@ export const IMPLEMENTATION_NOTES = [
     id: 'organic_filter_scope',
     basis: 'owner',
     text:
-      'Bot and burst rules look at the wallet’s activity with this project. Burst and fresh_single use the top-level tx nonce: nonce 0 = the wallet’s first-ever chain tx.',
+      'Bot and burst rules look at the wallet’s activity with this project. Burst and fresh_single use the top-level tx nonce: nonce 0 = the wallet’s first-ever chain tx. ' +
+      'For a gas-free account they use its first action here, if it never sent a tx itself.',
   },
 ] as const;
 

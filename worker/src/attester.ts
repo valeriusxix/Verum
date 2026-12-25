@@ -33,6 +33,7 @@ import {
   metricsHash,
   periodEndFromDate,
   sealPayload,
+  signerRulesKey,
   verumRegistryAbi,
   EMPTY_SEAL_DAILY,
   type MilestoneMetric,
@@ -195,13 +196,19 @@ const cohortRow = async (sql: Sql, projectId: number, day: string): Promise<Seal
   return { size: c.size, d1: n(c.d1), d7: n(c.d7), d30: n(c.d30) };
 };
 
-/** Every contract of the project synced past `endBlock`? (No contracts: nothing to seal.) */
+/**
+ * Every contract of the project synced past `endBlock`, with its signer events read (signers.ts), so the
+ * day's people are final too? (No contracts: nothing to seal.)
+ */
 const projectComplete = async (sql: Sql, projectId: number, endBlock: number) => {
-  const rows = await sql<{ status: string | null; last: string | null }[]>`
-    select sp.status, c.last_synced_block::text as last
+  const rows = await sql<{ address: string; signer_rules: string | null; status: string | null; last: string | null }[]>`
+    select c.address, c.signer_rules, sp.status, c.last_synced_block::text as last
     from contracts c left join sync_progress sp on sp.contract = c.address
     where c.project_id = ${projectId}`;
-  return rows.length > 0 && rows.every((r) => r.status === 'synced' && r.last !== null && Number(r.last) >= endBlock);
+  return (
+    rows.length > 0 &&
+    rows.every((r) => r.status === 'synced' && r.last !== null && Number(r.last) >= endBlock && r.signer_rules === signerRulesKey(r.address))
+  );
 };
 
 export const sealProjects = async (d: AttesterDeps, nowMs = Date.now()) => {

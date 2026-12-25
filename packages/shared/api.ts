@@ -29,6 +29,8 @@ export interface ProjectStatsDto {
   organic_wau: number;
   raw_mau: number;
   organic_mau: number;
+  /** Of organic_mau: accounts whose app paid the gas; they never sent a tx to the project themselves. */
+  gas_free_mau: number;
   growth_7d: number | null;
   cumulative_wallets: number;
   cumulative_organic: number;

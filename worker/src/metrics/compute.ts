@@ -148,6 +148,7 @@ export interface ProjectSummary {
   organic_wau: number;
   raw_mau: number;
   organic_mau: number;
+  gas_free_mau: number;
   organic_wau_prev: number;
   growth_7d: number | null;
   cumulative_wallets: number;
@@ -188,6 +189,17 @@ export const summarize = (
   const organicWau = countOrganic(w);
   const organicWauPrev = countOrganic(wPrev);
   const all = walletsOf(txs);
+
+  // Organic monthly wallets that never sent a tx here themselves: their app paid the gas (signers.ts).
+  const sentThemselves = new Set<string>();
+  const actedGasFree = new Set<string>();
+  for (const t of inWindow(ACTIVE_WINDOW_DAYS.mau)) {
+    for (const x of t.wallets) {
+      const via = t.gasFree?.get(x);
+      if (!via) sentThemselves.add(x);
+      else if (via !== 'payee') actedGasFree.add(x);
+    }
+  }
 
   const win = inWindow(SCORE_WINDOW_DAYS);
   const winWallets = walletsOf(win);
@@ -239,6 +251,7 @@ export const summarize = (
     organic_wau: organicWau,
     raw_mau: m.size,
     organic_mau: countOrganic(m),
+    gas_free_mau: countOrganic(new Set([...actedGasFree].filter((x) => !sentThemselves.has(x)))),
     organic_wau_prev: organicWauPrev,
     growth_7d: organicWauPrev ? (organicWau - organicWauPrev) / organicWauPrev : null,
     cumulative_wallets: all.size,

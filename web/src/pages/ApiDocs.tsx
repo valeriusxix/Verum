@@ -9,6 +9,7 @@ import {
   LABELS,
   METRIC_DEFINITIONS,
   NON_ORGANIC_FLAGS,
+  SIGNER_SOURCES,
   VERUM_SCORE_FORMULA,
   WALLET_FLAGS,
   WALLET_FLAG_RULES,
@@ -141,6 +142,26 @@ export default function ApiDocs() {
             <div key={f}>
               <dt className="mono">{f}</dt>
               <dd>{WALLET_FLAG_RULES[f]}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className={s.section}>
+        <Rule>Gas-free users</Rule>
+        <p>
+          These contracts were read by hand. On their transactions the people named by the event count, not the wallet that paid the
+          gas. The same event from any other contract is ignored.
+        </p>
+        <dl className={s.defs}>
+          {SIGNER_SOURCES.map((x) => (
+            <div key={`${x.contract}:${x.topic0}`}>
+              <dt>
+                {x.project} <span className="mono">{x.event.split('(')[0]}</span>
+              </dt>
+              <dd>
+                {x.proof} <span className="mono">{x.contract}</span>
+              </dd>
             </div>
           ))}
         </dl>

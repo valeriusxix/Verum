@@ -10,8 +10,11 @@
  *    ONE transaction deletes this contract's rows in [from, ∞), inserts the fresh set and advances
  *    the cursor. A tx dropped by a re-org disappears; readers never see a half-applied window.
  *    Already-resolved origins are carried over, so they aren't fetched again.
+ *
+ * Contracts with reviewed signer events (packages/shared/signers.ts) also get those, into `tx_signers`:
+ * in full once per rule set (backfillSigners), then together with the incremental window.
  */
-import { REORG_DEPTH_BLOCKS, TXLIST_MIN_PAGE_SIZE, TXLIST_PAGE_SIZE } from '@verum/shared';
+import { REORG_DEPTH_BLOCKS, TXLIST_MIN_PAGE_SIZE, TXLIST_PAGE_SIZE, signerRulesKey } from '@verum/shared';
 import type { Db, Sql } from '../db';
 import type { ExplorerApi } from '../explorer/api';
 import type { Priority } from '../explorer/throttle';
@@ -27,6 +30,7 @@ import {
   type TxRow,
 } from './normalize';
 import { paginateByBlock } from './paginate';
+import { fetchSigners, replaceSigners } from './signers';
 
 export interface SyncDeps {
   sql: Sql;
@@ -125,8 +129,8 @@ export const syncContract = async (
   head: number,
   priority: Priority = 'normal',
 ): Promise<SyncResult> => {
-  const [c] = await d.sql<{ last_synced_block: string | null }[]>`
-    select last_synced_block from contracts where address = ${address}`;
+  const [c] = await d.sql<{ last_synced_block: string | null; signer_rules: string | null }[]>`
+    select last_synced_block, signer_rules from contracts where address = ${address}`;
   if (!c) throw new Error(`contract ${address} is not tracked`);
   const last = c.last_synced_block === null ? null : Number(c.last_synced_block);
 
@@ -140,7 +144,23 @@ export const syncContract = async (
   const result =
     last === null ? await backfill(d, address, head, priority) : await incremental(d, address, last, head, priority);
   result.originsResolved = await resolveOrigins(d, address);
+  const rules = signerRulesKey(address);
+  if (rules !== c.signer_rules) await backfillSigners(d, address, rules, head, priority);
   return result;
+};
+
+/**
+ * Reads a contract's signer events from its first block to `head`, once per rule set: for a new
+ * contract, and for an already-synced one after its rules change. If it fails, `signer_rules` keeps
+ * the old value and the next sync tries again; until then the project counts as it did before.
+ */
+const backfillSigners = async (d: SyncDeps, address: string, rules: string | null, head: number, priority: Priority): Promise<void> => {
+  const rows = await fetchSigners(d.api, address, 0, head, priority, d.log);
+  await d.sql.begin(async (tx) => {
+    await replaceSigners(tx, address, 0, rows);
+    await tx`update contracts set signer_rules = ${rules} where address = ${address}`;
+  });
+  d.log.info('signers read', { address, people: rows.length, head });
 };
 
 const backfill = async (d: SyncDeps, address: string, head: number, priority: Priority): Promise<SyncResult> => {
@@ -214,6 +234,7 @@ const incremental = async (
       for (const r of rows) fresh.set(rowKey(r), r); // de-dupes re-read blocks
     }
   }
+  const signers = await fetchSigners(d.api, address, from, head, priority, d.log);
 
   await d.sql.begin(async (tx) => {
     // Keep top-level sender + nonce we already paid for (int rows carry both from the RPC lookup).
@@ -230,6 +251,7 @@ const incremental = async (
 
     await tx`delete from txs where contract = ${address} and block >= ${from}`;
     await insertRows(tx, rows);
+    await replaceSigners(tx, address, from, signers);
     await tx`update contracts set last_synced_block = ${head} where address = ${address}`;
     await setProgress(tx, address, { status: 'synced', cursor: head, head, progress: 1 });
   });
