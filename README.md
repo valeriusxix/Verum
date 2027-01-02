@@ -10,7 +10,7 @@ contract on QIE mainnet.
 
 > QIE Blockchain Hackathon 3.0 (Mainnet Edition) · Track 5: Developer Infrastructure & Tooling
 
-**Live:** [verum-qie.vercel.app](https://verum-qie.vercel.app) · API [verum.up.railway.app](https://verum.up.railway.app/v1/chain/pulse)
+**Live:** [verum-qie.pages.dev](https://verum-qie.pages.dev) · API [verum.up.railway.app](https://verum.up.railway.app/v1/chain/pulse)
 
 **Status:** live on QIE mainnet. The indexer, metrics, public API, the web app (landing with the live WebGL scene,
 leaderboard, dashboard, peek, API docs, register/claim) and the attester (daily Seals, milestone marks) all run in production.
@@ -241,7 +241,7 @@ and lazy.
 ### README badge
 
 ```md
-[![Verum WAU](https://verum.up.railway.app/badge/<slug>.svg)](https://verum-qie.vercel.app/p/<slug>)
+[![Verum WAU](https://verum.up.railway.app/badge/<slug>.svg)](https://verum-qie.pages.dev/p/<slug>)
 ```
 
 `?metric=` takes `organic_wau` (default), `organic_mau`, `verum_score`, `cumulative_wallets`, `tx_count_30d`,
@@ -250,7 +250,7 @@ and lazy.
 ## Traction (30 Nov 2026)
 
 - **60 projects / 204 contracts** tracked: every verified QIE mainnet contract, pre-indexed as unclaimed pages grouped by creator.
-- **Claimed:** [`/p/verum`](https://verum-qie.vercel.app/p/verum), Verum's own registry, registered on mainnet in one tx with three milestones.
+- **Claimed:** [`/p/verum`](https://verum-qie.pages.dev/p/verum), Verum's own registry, registered on mainnet in one tx with three milestones.
 - **Seals on-chain:** daily from 28 Nov (`snapshot` txs on the registry), each recomputable in the browser.
 - **Integrity:** the attester's own txs (including 98 early Seal attempts that ran out of gas; see below) are left out of Verum's metrics and shown separately on `/p/verum`.
 
